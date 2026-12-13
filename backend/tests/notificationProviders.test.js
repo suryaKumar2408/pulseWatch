@@ -46,6 +46,25 @@ describe('notification providers', () => {
     })).rejects.toMatchObject({ message: 'Invalid email recipient' });
   });
 
+  it('rejects line breaks in email recipient and subject headers before delivery', async () => {
+    const sendMail = jest.fn();
+    const provider = new EmailProvider({ sendMail });
+
+    await expect(provider.send({
+      recipient: 'ops@example.com\r\nBcc: attacker@example.com',
+      subject: 'Alert',
+      body: 'Service is down',
+    })).rejects.toThrow('Invalid email recipient');
+
+    await expect(provider.send({
+      recipient: 'ops@example.com',
+      subject: 'Alert\r\nBcc: attacker@example.com',
+      body: 'Service is down',
+    })).rejects.toThrow('Invalid email subject');
+
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
   it('sends signed webhook requests through safeFetch', async () => {
     const safeFetch = jest.fn().mockResolvedValue(success(202));
     const provider = new WebhookProvider({ safeFetch });
@@ -146,7 +165,23 @@ describe('notification providers', () => {
     expect(safeFetch).not.toHaveBeenCalled();
   });
 
-  it('escapes Telegram HTML text and sends using the environment bot token', async () => {
+  it('sends Slack alert text with Markdown formatting disabled', async () => {
+    const safeFetch = jest.fn().mockResolvedValue(success());
+    const provider = new SlackProvider({ safeFetch });
+
+    await provider.send({
+      recipient: 'https://hooks.slack.com/services/T000/B000/secret',
+      subject: '*Not formatting*',
+      body: '<script>alert(1)</script>',
+    });
+
+    expect(JSON.parse(safeFetch.mock.calls[0][1].body)).toEqual({
+      text: '*Not formatting*\n<script>alert(1)</script>',
+      mrkdwn: false,
+    });
+  });
+
+  it('sends Telegram alerts as plain text using the environment bot token', async () => {
     const safeFetch = jest.fn().mockResolvedValue(success());
     const provider = new TelegramProvider({ safeFetch, botToken: 'telegram-token' });
 
@@ -160,9 +195,9 @@ describe('notification providers', () => {
     expect(url).toBe('https://api.telegram.org/bottelegram-token/sendMessage');
     const payload = JSON.parse(options.body);
     expect(payload.chat_id).toBe('12345');
-    expect(payload.parse_mode).toBe('HTML');
-    expect(payload.text).toContain('&lt;Alert &amp; &quot;check&quot;&gt;');
-    expect(payload.text).toContain('Value &lt; 3 &amp; &gt; 1');
+    expect(payload.parse_mode).toBeUndefined();
+    expect(payload.text).toContain('<Alert & "check">');
+    expect(payload.text).toContain('Value < 3 & > 1');
     expect(options.body).not.toContain('telegram-token');
   });
 });

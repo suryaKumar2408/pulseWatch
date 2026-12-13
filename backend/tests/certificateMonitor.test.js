@@ -1,6 +1,5 @@
 'use strict';
 
-const { EventEmitter } = require('events');
 const {
   getCertificateInfo,
 } = require('../src/net/certificateInfo');
@@ -21,18 +20,6 @@ function makeCertificate(daysRemaining, options = {}) {
     subjectaltname: 'DNS:example.com',
     fingerprint256: options.fingerprint || 'test-certificate',
   };
-}
-
-function makeTlsConnector(certificate) {
-  return jest.fn(() => {
-    const socket = new EventEmitter();
-    socket.authorized = true;
-    socket.authorizationError = null;
-    socket.getPeerCertificate = () => certificate;
-    socket.destroy = jest.fn();
-    process.nextTick(() => socket.emit('secureConnect'));
-    return socket;
-  });
 }
 
 function makeMonitorDb(monitor) {
@@ -56,18 +43,13 @@ function makeMonitorDb(monitor) {
 }
 
 describe('getCertificateInfo', () => {
-  afterEach(() => {
-    jest.useRealTimers();
-  });
-
-  it('connects to a validated public IP and returns certificate details', async () => {
-    const connector = makeTlsConnector(makeCertificate(45));
-    const resolve = jest.fn().mockResolvedValue([{ address: '93.184.216.34', family: 4 }]);
-
-    const result = await getCertificateInfo('example.com', 443, {
-      resolve,
-      tlsConnect: connector,
+  it('inspects certificate details through safeFetch', async () => {
+    const safeFetch = jest.fn().mockResolvedValue({
+      certificate: makeCertificate(45),
+      certificateAuthorized: true,
     });
+
+    const result = await getCertificateInfo('example.com', 443, { safeFetch });
 
     expect(result).toEqual({
       validTo: expect.any(String),
@@ -76,89 +58,44 @@ describe('getCertificateInfo', () => {
       valid: true,
       error: null,
     });
-    expect(connector).toHaveBeenCalledWith(expect.objectContaining({
-      host: '93.184.216.34',
-      port: 443,
-      servername: 'example.com',
-      rejectUnauthorized: false,
+    expect(safeFetch).toHaveBeenCalledWith('https://example.com:443/', expect.objectContaining({
+      method: 'HEAD',
+      timeoutMs: 5000,
+      maxResponseBytes: 0,
+      captureCertificate: true,
+      allowInvalidCertificate: true,
+      followRedirects: false,
     }));
   });
 
-  it('returns a sanitized connection error', async () => {
-    const connector = jest.fn(() => {
-      const socket = new EventEmitter();
-      socket.destroy = jest.fn();
-      process.nextTick(() => socket.emit('error', new Error('private network detail')));
-      return socket;
-    });
-
-    const result = await getCertificateInfo('example.com', 443, {
-      resolve: async () => [{ address: '93.184.216.34', family: 4 }],
-      tlsConnect: connector,
-    });
+  it('returns a sanitized policy error from safeFetch', async () => {
+    const safeFetch = jest.fn().mockRejectedValue(Object.assign(
+      new Error('private network detail'),
+      { code: 'BLOCKED_ADDRESS' },
+    ));
+    const result = await getCertificateInfo('example.com', 443, { safeFetch });
 
     expect(result).toEqual({
       validTo: null,
       daysRemaining: null,
       issuer: null,
       valid: false,
-      error: expect.not.stringContaining('private network detail'),
+      error: 'Request destination blocked by security policy',
     });
+    expect(JSON.stringify(result)).not.toContain('private network detail');
   });
 
-  it('does not open a TLS connection for a blocked resolved address', async () => {
-    const connector = jest.fn();
-
-    const result = await getCertificateInfo('example.com', 443, {
-      resolve: async () => [{ address: '127.0.0.1', family: 4 }],
-      tlsConnect: connector,
+  it('does not expose certificates with an untrusted chain', async () => {
+    const safeFetch = jest.fn().mockResolvedValue({
+      certificate: makeCertificate(45),
+      certificateAuthorized: false,
     });
+    const result = await getCertificateInfo('example.com', 443, { safeFetch });
 
-    expect(result.valid).toBe(false);
-    expect(result.error).toMatch(/blocked/i);
-    expect(connector).not.toHaveBeenCalled();
-  });
-
-  it('times out TLS handshakes after five seconds', async () => {
-    jest.useFakeTimers();
-    const connector = jest.fn(() => {
-      const socket = new EventEmitter();
-      socket.destroy = jest.fn();
-      return socket;
-    });
-
-    const pending = getCertificateInfo('example.com', 443, {
-      resolve: async () => [{ address: '93.184.216.34', family: 4 }],
-      tlsConnect: connector,
-    });
-    await jest.advanceTimersByTimeAsync(5000);
-
-    await expect(pending).resolves.toEqual(expect.objectContaining({
+    expect(result).toEqual(expect.objectContaining({
       valid: false,
-      error: expect.stringMatching(/timed out/i),
+      error: 'Certificate chain is not trusted',
     }));
-    expect(connector).toHaveBeenCalled();
-  });
-
-  it('does not connect if DNS resolves after the five-second timeout', async () => {
-    jest.useFakeTimers();
-    const connector = jest.fn();
-    let finishResolution;
-    const pending = getCertificateInfo('example.com', 443, {
-      resolve: () => new Promise((resolve) => {
-        finishResolution = resolve;
-      }),
-      tlsConnect: connector,
-    });
-
-    await jest.advanceTimersByTimeAsync(5000);
-    await expect(pending).resolves.toEqual(expect.objectContaining({
-      valid: false,
-      error: expect.stringMatching(/timed out/i),
-    }));
-    finishResolution([{ address: '93.184.216.34', family: 4 }]);
-    await Promise.resolve();
-    expect(connector).not.toHaveBeenCalled();
   });
 });
 

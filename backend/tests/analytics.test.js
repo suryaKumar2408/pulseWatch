@@ -331,17 +331,13 @@ describe('Stage 10: Monitoring Analytics Engine', () => {
       expect(res.summary.averageResponseTime).toBe(50);
     });
 
-    it('uses $queryRaw when direct PostgreSQL aggregates are available', async () => {
+    it('calculates report percentiles from workspace-scoped Prisma check results', async () => {
       mockDb.incident.findMany.mockResolvedValue([]);
-      mockDb.$queryRaw.mockResolvedValue([
-        {
-          total_checks: 1000,
-          successful_checks: 995,
-          failed_checks: 5,
-          avg_response_time: 42.5,
-          p95: 85.0,
-          p99: 140.0,
-        },
+      mockDb.checkResult.findMany.mockResolvedValue([
+        { success: true, responseTimeMs: 10, checkedAt: new Date() },
+        { success: true, responseTimeMs: 20, checkedAt: new Date() },
+        { success: false, responseTimeMs: null, checkedAt: new Date() },
+        { success: true, responseTimeMs: 100, checkedAt: new Date() },
       ]);
 
       const res = await getMonitorAnalytics(mockDb, {
@@ -349,13 +345,14 @@ describe('Stage 10: Monitoring Analytics Engine', () => {
         period: '7d',
       });
 
-      expect(res.summary.totalChecks).toBe(1000);
-      expect(res.summary.successfulChecks).toBe(995);
-      expect(res.summary.failedChecks).toBe(5);
-      expect(res.summary.uptimePercentage).toBe(99.5);
-      expect(res.summary.averageResponseTime).toBe(42.5);
-      expect(res.summary.p95ResponseTime).toBe(85.0);
-      expect(res.summary.p99ResponseTime).toBe(140.0);
+      expect(mockDb.$queryRaw).not.toHaveBeenCalled();
+      expect(res.summary.totalChecks).toBe(4);
+      expect(res.summary.successfulChecks).toBe(3);
+      expect(res.summary.failedChecks).toBe(1);
+      expect(res.summary.uptimePercentage).toBe(75);
+      expect(res.summary.averageResponseTime).toBe(43.33);
+      expect(res.summary.p95ResponseTime).toBe(100);
+      expect(res.summary.p99ResponseTime).toBe(100);
     });
 
     it('getUserAnalytics aggregates metrics across multiple monitors', async () => {

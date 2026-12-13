@@ -34,6 +34,24 @@ function signToken(userId) {
   });
 }
 
+function setSessionCookie(res, token) {
+  res.cookie('pw_session', token, {
+    httpOnly: true,
+    secure: config.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/api/v1',
+  });
+}
+
+function clearSessionCookie(res) {
+  res.clearCookie('pw_session', {
+    httpOnly: true,
+    secure: config.NODE_ENV === 'production',
+    sameSite: 'strict',
+    path: '/api/v1',
+  });
+}
+
 function isSupportedBcryptHash(hash) {
   return typeof hash === 'string'
     && /^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/.test(hash);
@@ -81,13 +99,13 @@ router.post('/register', authRateLimiter, validateRequest({ body: registerSchema
   });
 
   const token = signToken(user.id);
+  setSessionCookie(res, token);
 
   logger.info({ userId: user.id }, 'User registered');
 
   return res.status(201).json({
     data: {
       user: sanitizeUser(user),
-      token,
     },
   });
 });
@@ -120,13 +138,13 @@ router.post('/login', authRateLimiter, validateRequest({ body: loginSchema }), a
   }
 
   const token = signToken(user.id);
+  setSessionCookie(res, token);
 
   logger.info({ userId: user.id }, 'User logged in');
 
   return res.json({
     data: {
       user: sanitizeUser(user),
-      token,
     },
   });
 });
@@ -138,6 +156,7 @@ router.post('/logout', requireAuth, validateRequest(), async (req, res) => {
   if (req.token) {
     await revokeToken(req.token);
   }
+  clearSessionCookie(res);
 
   logger.info({ userId: req.user?.id }, 'User logged out');
 

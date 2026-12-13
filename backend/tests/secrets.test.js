@@ -112,6 +112,28 @@ describe('secret vault API', () => {
     expect(JSON.stringify(response.body)).not.toMatch(/encrypted-payload|encrypted-iv|encrypted-tag/);
   });
 
+  it('lets a MEMBER read masked secrets but blocks secret creation', async () => {
+    db.membership.findFirst.mockResolvedValue({
+      workspaceId: 'workspace-test',
+      userId: user.id,
+      role: 'MEMBER',
+    });
+    db.secret.findMany.mockResolvedValue([]);
+
+    const readResponse = await request(app)
+      .get('/api/v1/secrets')
+      .set('Authorization', authHeader);
+    const createResponse = await request(app)
+      .post('/api/v1/secrets')
+      .set('Authorization', authHeader)
+      .send({ name: 'monitor-token', kind: 'MONITOR_AUTH_TOKEN', value: 'secret-value' });
+
+    expect(readResponse.status).toBe(200);
+    expect(db.secret.findMany.mock.calls[0][0].where.workspaceId).toBe('workspace-test');
+    expect(createResponse.status).toBe(403);
+    expect(db.secret.create).not.toHaveBeenCalled();
+  });
+
   it('does not expose submitted values in validation errors', async () => {
     const warn = jest.spyOn(logger, 'warn');
     const response = await request(app)

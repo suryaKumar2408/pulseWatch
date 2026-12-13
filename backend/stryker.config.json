@@ -1,0 +1,43 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "packageManager": "npm",
+  "testRunner": "jest",
+  "jest": {
+    "configFile": "jest.config.js",
+    "config": {
+      "testMatch": [
+        "**/tests/evaluateRules.test.js",
+        "**/tests/safeFetch.test.js",
+        "**/tests/stateManager.test.js",
+        "**/tests/monthlyReports.test.js"
+      ]
+    },
+    "enableFindRelatedTests": true
+  },
+  "mutate": [
+    "src/rules/evaluateRules.js",
+    "src/net/safeFetch.js",
+    "src/lib/stateManager.js",
+    "src/reports/monthlyReportService.js"
+  ],
+  "coverageAnalysis": "perTest",
+  "concurrency": 4,
+  "reporters": [
+    "clear-text",
+    "progress",
+    "html",
+    "json"
+  ],
+  "htmlReporter": {
+    "fileName": "reports/mutation/mutation.html"
+  },
+  "jsonReporter": {
+    "fileName": "reports/mutation/mutation.json"
+  },
+  "tempDirName": "reports/mutation/tmp",
+  "thresholds": {
+    "high": 80,
+    "low": 60,
+    "break": 0
+  }
+}

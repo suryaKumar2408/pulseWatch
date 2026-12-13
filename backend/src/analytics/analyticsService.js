@@ -1,6 +1,5 @@
 'use strict';
 
-const logger = require('../lib/logger');
 const {
   isTimestampInMaintenance,
   maintenanceSecondsBetween,
@@ -247,79 +246,36 @@ async function getMonitorAnalytics(db, {
     },
   });
 
-  // 2. Query check results.
-  // First try high-performance raw aggregation if supported (PostgreSQL percentile_cont)
-  let checkSummary = null;
+  // 2. Load checks through Prisma so all values remain under the ORM query API.
+  const checks = await db.checkResult.findMany({
+    where: {
+      monitorId,
+      checkedAt: { gte: from, lte: to },
+    },
+    select: {
+      success: true,
+      responseTimeMs: true,
+      checkedAt: true,
+    },
+  });
 
-  try {
-    if (maintenanceWindows.length === 0 && typeof db.$queryRaw === 'function') {
-      const rawResults = await db.$queryRaw`
-        SELECT
-          COUNT(*)::int as total_checks,
-          COUNT(*) FILTER (WHERE "success" = true)::int as successful_checks,
-          COUNT(*) FILTER (WHERE "success" = false)::int as failed_checks,
-          ROUND(AVG("responseTimeMs")::numeric, 2)::float as avg_response_time,
-          ROUND(PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY "responseTimeMs")::numeric, 2)::float as p95,
-          ROUND(PERCENTILE_CONT(0.99) WITHIN GROUP (ORDER BY "responseTimeMs")::numeric, 2)::float as p99
-        FROM "CheckResult"
-        WHERE "monitorId" = ${monitorId}
-          AND "checkedAt" >= ${from}
-          AND "checkedAt" <= ${to};
-      `;
-
-      if (Array.isArray(rawResults) && rawResults.length > 0 && rawResults[0].total_checks !== undefined) {
-        const row = rawResults[0];
-        const total = Number(row.total_checks) || 0;
-        const success = Number(row.successful_checks) || 0;
-        const failed = Number(row.failed_checks) || 0;
-
-        checkSummary = {
-          totalChecks: total,
-          successfulChecks: success,
-          failedChecks: failed,
-          uptimePercentage: total > 0 ? Number(((success / total) * 100).toFixed(2)) : 100.0,
-          averageResponseTime: row.avg_response_time !== null ? Number(row.avg_response_time) : null,
-          p95ResponseTime: row.p95 !== null ? Number(row.p95) : null,
-          p99ResponseTime: row.p99 !== null ? Number(row.p99) : null,
-        };
-      }
-    }
-  } catch (err) {
-    logger.debug({ err: err.message }, 'Direct $queryRaw aggregation unavailable; falling back to findMany');
-  }
-
-  // Fallback to findMany if queryRaw did not return or failed (e.g. in test mocks)
-  if (!checkSummary) {
-    const checks = await db.checkResult.findMany({
-      where: {
-        monitorId,
-        checkedAt: { gte: from, lte: to },
-      },
-      select: {
-        success: true,
-        responseTimeMs: true,
-        checkedAt: true,
-      },
-    });
-
-    const summary = calculateSummary({
-      checks,
-      incidents: [],
-      maintenanceWindows,
-      from,
-      to,
-      referenceDate,
-    });
-    checkSummary = {
-      totalChecks: summary.totalChecks,
-      successfulChecks: summary.successfulChecks,
-      failedChecks: summary.failedChecks,
-      uptimePercentage: summary.uptimePercentage,
-      averageResponseTime: summary.averageResponseTime,
-      p95ResponseTime: summary.p95ResponseTime,
-      p99ResponseTime: summary.p99ResponseTime,
-    };
-  }
+  const summary = calculateSummary({
+    checks,
+    incidents: [],
+    maintenanceWindows,
+    from,
+    to,
+    referenceDate,
+  });
+  const checkSummary = {
+    totalChecks: summary.totalChecks,
+    successfulChecks: summary.successfulChecks,
+    failedChecks: summary.failedChecks,
+    uptimePercentage: summary.uptimePercentage,
+    averageResponseTime: summary.averageResponseTime,
+    p95ResponseTime: summary.p95ResponseTime,
+    p99ResponseTime: summary.p99ResponseTime,
+  };
 
   // 3. Combine with incident downtime & duration
   const incidentStats = calculateIncidentDowntime(

@@ -43,6 +43,7 @@ class SlackProvider extends BaseNotificationProvider {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         text: `${payload.subject || 'PulseWatch alert'}\n${payload.body || ''}`,
+        mrkdwn: false,
       }),
     });
     return { success: true, response: { status: response.status } };

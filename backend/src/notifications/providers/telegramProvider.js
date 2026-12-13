@@ -4,14 +4,6 @@ const BaseNotificationProvider = require('./baseProvider');
 const { safeFetch } = require('../../net/safeFetch');
 const { requestWithRetry } = require('./requestWithRetry');
 
-function escapeHtml(value) {
-  return String(value)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
 class TelegramProvider extends BaseNotificationProvider {
   constructor(options = {}) {
     super('TELEGRAM');
@@ -33,8 +25,7 @@ class TelegramProvider extends BaseNotificationProvider {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           chat_id: payload.recipient,
-          text: `<b>${escapeHtml(payload.subject || 'PulseWatch alert')}</b>\n${escapeHtml(payload.body || '')}`,
-          parse_mode: 'HTML',
+          text: `${payload.subject || 'PulseWatch alert'}\n${payload.body || ''}`,
           disable_web_page_preview: true,
         }),
       },

@@ -32,6 +32,8 @@ async function requireWorkspaceScope(req, _res, next) {
   return runWithWorkspace(membership.workspaceId, next);
 }
 
+requireWorkspaceScope.isWorkspaceScopeMiddleware = true;
+
 function requireWorkspacePermission(permission) {
   async function workspacePermission(req, _res, next) {
     try {

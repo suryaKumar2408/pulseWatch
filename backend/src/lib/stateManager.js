@@ -172,7 +172,7 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
  *
  * Concurrency & duplicate safety:
  *  - Uses an interactive transaction (`$transaction`).
- *  - Acquires a row-level lock (`SELECT ... FOR UPDATE`) to serialize concurrent checks.
+ *  - Uses a serializable transaction to prevent concurrent checks from overwriting newer state.
  *  - Detects out-of-order checks (`checkedAt < monitor.lastCheckedAt`) and stores the
  *    telemetry without overwriting the monitor's newer state.
  *
@@ -195,12 +195,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
   const dbClient = options.db ?? getDb();
 
   return dbClient.$transaction(async (tx) => {
-    // 1. Acquire pessimistic row-level lock in PostgreSQL
-    if (typeof tx.$queryRaw === 'function') {
-      await tx.$queryRaw`SELECT id FROM "Monitor" WHERE id = ${monitorId} FOR UPDATE`;
-    }
-
-    // 2. Fetch current monitor state
+    // 1. Fetch current monitor state
     const monitor = await tx.monitor.findUnique({
       where: { id: monitorId },
     });
@@ -478,7 +473,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
       maintenanceWindows,
       maintenanceOutage,
     };
-  });
+  }, { isolationLevel: 'Serializable' });
 }
 
 module.exports = {

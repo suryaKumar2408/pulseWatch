@@ -28,6 +28,12 @@ const { getDb } = require('../src/lib/db');
 const { getRedis } = require('../src/lib/redis');
 const { clearBlocklist } = require('../src/lib/tokenBlocklist');
 
+function getSessionToken(response) {
+  const sessionCookie = response.headers['set-cookie']
+    .find((cookie) => cookie.startsWith('pw_session='));
+  return sessionCookie.split(';')[0].slice('pw_session='.length);
+}
+
 function getRegisteredRouters() {
   return createApp()._router.stack
     .filter((layer) => layer.handle && Array.isArray(layer.handle.stack))
@@ -43,7 +49,7 @@ function findRouteLayers(router, method, path) {
 }
 
 describe('API authentication characterization', () => {
-  it('stores a password hash and returns a sanitized user with a usable token', async () => {
+  it('stores a password hash and returns a sanitized user with an HttpOnly session cookie', async () => {
     const db = {
       user: {
         findUnique: jest.fn().mockResolvedValue(null),
@@ -72,7 +78,8 @@ describe('API authentication characterization', () => {
     expect(savedPassword).not.toBe('password1234');
     expect(await bcrypt.compare('password1234', savedPassword)).toBe(true);
     expect(response.body.data.user.password).toBeUndefined();
-    expect(response.body.data.token).toEqual(expect.any(String));
+    expect(response.body.data.token).toBeUndefined();
+    expect(getSessionToken(response)).toEqual(expect.any(String));
   });
 
   it.each([
@@ -103,7 +110,7 @@ describe('API authentication characterization', () => {
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
       REDIS_URL: 'redis://localhost:6379/1',
-      JWT_SECRET: 'test-jwt-secret-must-be-at-least-32-characters-long',
+      JWT_SECRET: require('crypto').randomBytes(32).toString('hex'),
     };
     delete env.VAULT_KEYS;
     delete env.VAULT_CURRENT_KEY_ID;
@@ -124,7 +131,7 @@ describe('API authentication characterization', () => {
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
       REDIS_URL: 'redis://localhost:6379/1',
-      JWT_SECRET: 'test-jwt-secret-must-be-at-least-32-characters-long',
+      JWT_SECRET: require('crypto').randomBytes(32).toString('hex'),
       JWT_EXPIRES_IN: '7d',
     };
     const result = spawnSync(process.execPath, ['-e', "require('./src/config')"], {
@@ -143,7 +150,7 @@ describe('API authentication characterization', () => {
       NODE_ENV: 'test',
       DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
       REDIS_URL: 'redis://localhost:6379/1',
-      JWT_SECRET: 'test-jwt-secret-must-be-at-least-32-characters-long',
+      JWT_SECRET: require('crypto').randomBytes(32).toString('hex'),
       CORS_ORIGIN: origins,
     };
     const result = spawnSync(process.execPath, ['-e', "require('./src/config')"], {
@@ -289,7 +296,7 @@ describe('API security baseline gaps', () => {
       .post('/api/v1/auth/register')
       .send({ email: 'short-lived@example.com', password: 'long-password-123' });
 
-    const payload = jwt.decode(response.body.data.token);
+    const payload = jwt.decode(getSessionToken(response));
     expect(payload.exp - payload.iat).toBeLessThanOrEqual(15 * 60);
   });
 
@@ -409,6 +416,33 @@ describe('API security baseline gaps', () => {
         }
       });
 
+    }
+  });
+
+  it('scopes every workspace route except token-bound invitation acceptance', () => {
+    const invitationAcceptance = 'POST /invitations/accept';
+
+    for (const router of getRegisteredRouters()) {
+      if (!router.workspaceScoped) continue;
+
+      router.stack.forEach((layer, index) => {
+        if (!layer.route) return;
+        for (const method of Object.keys(layer.route.methods)) {
+          if (!layer.route.methods[method]) continue;
+          const routeKey = `${method.toUpperCase()} ${layer.route.path}`;
+          if (routeKey === invitationAcceptance) continue;
+
+          const routeHasScope = layer.route.stack.some((handler) =>
+            handler.handle.isWorkspaceScopeMiddleware === true,
+          );
+          const routerHasPriorScope = router.stack
+            .slice(0, index)
+            .some((previous) => previous.handle.isWorkspaceScopeMiddleware === true);
+          if (!routeHasScope && !routerHasPriorScope) {
+            throw new Error(`Missing workspace scope middleware: ${routeKey}`);
+          }
+        }
+      });
     }
   });
 

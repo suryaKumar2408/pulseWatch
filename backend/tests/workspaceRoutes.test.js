@@ -99,6 +99,84 @@ describe('workspace invitation API', () => {
     expect(db.notificationChannelEndpoint.create).not.toHaveBeenCalled();
   });
 
+  it('does not allow a MEMBER to send a notification channel test delivery', async () => {
+    db.membership.findFirst.mockResolvedValue({
+      workspaceId: 'workspace-test',
+      userId: USER_ID,
+      role: 'MEMBER',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/notifications/channels/channel-a/test')
+      .set('Authorization', AUTH_HEADER);
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('FORBIDDEN');
+    expect(db.notificationChannelEndpoint.findFirst).not.toHaveBeenCalled();
+  });
+
+  it('does not allow a MEMBER to retry a notification delivery', async () => {
+    db.membership.findFirst.mockResolvedValue({
+      workspaceId: 'workspace-test',
+      userId: USER_ID,
+      role: 'MEMBER',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/notifications/notification-a/retry')
+      .set('Authorization', AUTH_HEADER);
+
+    expect(response.status).toBe(403);
+    expect(response.body.error.code).toBe('FORBIDDEN');
+    expect(db.notification.findUnique).not.toHaveBeenCalled();
+  });
+
+  it('does not allow a MEMBER to change member roles or remove members', async () => {
+    db.membership.findFirst.mockResolvedValue({
+      workspaceId: 'workspace-test',
+      userId: USER_ID,
+      role: 'MEMBER',
+    });
+    db.membership.findUnique.mockResolvedValue({
+      workspaceId: 'workspace-test',
+      userId: 'target-user',
+      role: 'MEMBER',
+    });
+
+    const roleResponse = await request(app)
+      .patch('/api/v1/workspaces/members/target-user')
+      .set('Authorization', AUTH_HEADER)
+      .send({ role: 'OWNER' });
+    const removeResponse = await request(app)
+      .delete('/api/v1/workspaces/members/target-user')
+      .set('Authorization', AUTH_HEADER);
+
+    expect(roleResponse.status).toBe(403);
+    expect(removeResponse.status).toBe(403);
+    expect(db.membership.update).not.toHaveBeenCalled();
+    expect(db.membership.delete).not.toHaveBeenCalled();
+  });
+
+  it('does not allow a MEMBER to export or delete a workspace', async () => {
+    db.membership.findFirst.mockResolvedValue({
+      workspaceId: 'workspace-test',
+      userId: USER_ID,
+      role: 'MEMBER',
+    });
+
+    const exportResponse = await request(app)
+      .get('/api/v1/workspaces/export')
+      .set('Authorization', AUTH_HEADER);
+    const deleteResponse = await request(app)
+      .delete('/api/v1/workspaces')
+      .set('Authorization', AUTH_HEADER)
+      .send({ confirmation: 'Example Workspace' });
+
+    expect(exportResponse.status).toBe(403);
+    expect(deleteResponse.status).toBe(403);
+    expect(db.workspace.findMany).not.toHaveBeenCalled();
+  });
+
   it('returns 404, not 403, for a channel id outside the MEMBER workspace', async () => {
     db.membership.findFirst.mockResolvedValue({
       workspaceId: 'workspace-test',

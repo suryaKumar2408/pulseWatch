@@ -20,8 +20,11 @@ class EmailProvider extends BaseNotificationProvider {
   async send(payload) {
     const { recipient, subject, body, metadata } = payload;
 
-    if (!recipient || !recipient.includes('@')) {
+    if (typeof recipient !== 'string' || !recipient.includes('@') || /[\r\n]/.test(recipient)) {
       throw new Error('Invalid email recipient');
+    }
+    if (typeof subject !== 'string' || /[\r\n]/.test(subject)) {
+      throw new Error('Invalid email subject');
     }
 
     if (process.env.NODE_ENV === 'test' && typeof this.sendMailFn === 'function') {

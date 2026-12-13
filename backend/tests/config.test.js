@@ -7,7 +7,7 @@ describe('startup environment validation', () => {
     NODE_ENV: 'production',
     DATABASE_URL: 'postgresql://pulsewatch:secret@postgres:5432/pulsewatch',
     REDIS_URL: 'redis://redis:6379',
-    JWT_SECRET: 'aB3dE7gH2kM5pQ9sV4xZ8cN1rT6wY0uL',
+    JWT_SECRET: require('crypto').randomBytes(32).toString('hex'),
     VAULT_KEYS: JSON.stringify({ key1: Buffer.alloc(32, 1).toString('base64') }),
     VAULT_CURRENT_KEY_ID: 'key1',
   };

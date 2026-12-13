@@ -136,6 +136,21 @@ describe('/api/reports', () => {
     }));
   });
 
+  it('does not allow a MEMBER to send a report', async () => {
+    db.membership.findFirst.mockImplementation(async ({ where }) => ({
+      workspaceId: where.workspaceId || WORKSPACE_ID,
+      userId: USER_ID,
+      role: 'MEMBER',
+      workspace: { id: WORKSPACE_ID, name: 'Example Workspace' },
+    }));
+
+    const response = await asUser('post', `/api/reports/clients/${CLIENT.id}/send`)
+      .send({ year: 2024, month: 2 });
+
+    expect(response.status).toBe(403);
+    expect(db.monthlyReportDelivery.create).not.toHaveBeenCalled();
+  });
+
   it('honors only valid signed unsubscribe tokens', async () => {
     const token = createUnsubscribeToken(CLIENT.id);
     const response = await request(app).get(`/api/reports/unsubscribe?token=${encodeURIComponent(token)}`);

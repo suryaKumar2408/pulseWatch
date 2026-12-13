@@ -425,7 +425,7 @@ describe('Monitor Health State Management', () => {
       lastResponseTimeMs: 40,
     };
 
-    it('processes a successful check in a transaction with row-level locking', async () => {
+    it('processes a successful check in a serializable transaction', async () => {
       mockDb.monitor.findUnique.mockResolvedValue(BASE_MONITOR);
       mockDb.checkResult.create.mockImplementation(({ data }) => Promise.resolve({ id: 'chk-1', ...data }));
       mockDb.monitor.update.mockImplementation(({ data }) => Promise.resolve({ ...BASE_MONITOR, ...data }));
@@ -439,11 +439,10 @@ describe('Monitor Health State Management', () => {
 
       const outcome = await processCheckResult('monitor-123', checkResult, { db: mockDb });
 
-      // Verifies interactive transaction was used
-      expect(mockDb.$transaction).toHaveBeenCalledTimes(1);
-
-      // Verifies row-level lock query was executed
-      expect(mockDb.$queryRaw).toHaveBeenCalled();
+      expect(mockDb.$transaction).toHaveBeenCalledWith(
+        expect.any(Function),
+        { isolationLevel: 'Serializable' },
+      );
 
       // Verifies CheckResult was created
       expect(mockDb.checkResult.create).toHaveBeenCalledWith({
