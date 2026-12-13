@@ -6,6 +6,7 @@ const { PrismaClient } = require('@prisma/client');
 
 const migrationRoot = path.join(__dirname, '..', 'prisma', 'migrations');
 const workspaceMigration = '20261213040000_add_workspaces';
+const clientsMigration = '20261213050000_add_clients';
 const tenantTables = [
   'Monitor',
   'Secret',
@@ -112,6 +113,23 @@ describeWithDatabase('workspace migration on seeded legacy PostgreSQL data', () 
         expect(row.workspaceId).toBe(`personal_${row.userId}`);
       }
     }
+
+    await runSqlFile(database, path.join(migrationRoot, clientsMigration, 'migration.sql'));
+    const clients = await database.$queryRawUnsafe(
+      'SELECT "id", "workspaceId" FROM "Client" ORDER BY "workspaceId"',
+    );
+    expect(clients).toEqual([
+      { id: 'default_client_personal_user-a', workspaceId: 'personal_user-a' },
+      { id: 'default_client_personal_user-b', workspaceId: 'personal_user-b' },
+    ]);
+    const monitorClients = await database.$queryRawUnsafe(
+      'SELECT "id", "clientId" FROM "Monitor" ORDER BY "id"',
+    );
+    expect(monitorClients).toEqual([
+      { id: 'monitor-a', clientId: 'default_client_personal_user-a' },
+      { id: 'monitor-b', clientId: 'default_client_personal_user-b' },
+    ]);
+    await runSqlFile(database, path.join(migrationRoot, clientsMigration, 'rollback.sql'));
 
     await runSqlFile(database, path.join(migrationRoot, workspaceMigration, 'rollback.sql'));
     const workspaceColumns = await database.$queryRawUnsafe(`

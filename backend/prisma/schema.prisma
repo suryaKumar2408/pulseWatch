@@ -52,6 +52,7 @@ model Workspace {
   incidents            Incident[]
   notifications        Notification[]
   notificationChannels NotificationChannelEndpoint[]
+  clients              Client[]
 }
 
 model Membership {
@@ -86,6 +87,21 @@ model WorkspaceInvitation {
 
 // ─── Monitors ────────────────────────────────────────────────────────────────
 
+model Client {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  name         String
+  contactEmail String?
+  notes        String?  @db.Text
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitors  Monitor[]
+
+  @@index([workspaceId])
+}
+
 enum MonitorStatus {
   UNKNOWN // Not yet checked
   UP // Last check succeeded
@@ -105,6 +121,7 @@ enum SecretKind {
 model Monitor {
   id                             String   @id @default(cuid())
   workspaceId                    String
+  clientId                       String
   userId                         String
   name                           String
   url                            String
@@ -136,6 +153,7 @@ model Monitor {
   updatedAt DateTime @updatedAt
 
   workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client       Client    @relation(fields: [clientId], references: [id], onDelete: Restrict)
   user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   authSecret   Secret?   @relation("MonitorAuthSecret", fields: [authSecretId], references: [id], onDelete: SetNull)
   headerSecret Secret?   @relation("MonitorHeaderSecret", fields: [headerSecretId], references: [id], onDelete: SetNull)
@@ -146,6 +164,7 @@ model Monitor {
 
   @@index([userId])
   @@index([workspaceId])
+  @@index([clientId])
   @@index([enabled])
   @@index([status])
   @@index([userId, enabled]) // composite for worker queries

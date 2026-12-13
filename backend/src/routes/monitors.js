@@ -12,7 +12,7 @@ const { listNotificationsSchema } = require('../lib/validators/notification');
 const { analyticsQuerySchema } = require('../lib/validators/analytics');
 const { getMonitorAnalytics } = require('../analytics/analyticsService');
 const { maskWebhookRecipient } = require('../notifications/notificationService');
-const { validateUrlSsrf } = require('../lib/ssrf');
+const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 const {
   requireWorkspaceScope,
@@ -27,21 +27,6 @@ router.use(requireAuth, requireWorkspaceScope);
 router.workspaceScoped = true;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-
-/**
- * Runs SSRF validation and throws a structured 400 error on failure.
- * Accepts the same options object as validateUrlSsrf (used to inject mocks in tests).
- */
-async function assertUrlSafe(url, ssrfOptions) {
-  const result = await validateUrlSsrf(url, ssrfOptions);
-  if (!result.safe) {
-    throw createError(
-      `URL rejected by security policy: ${result.reason}`,
-      400,
-      'SSRF_BLOCKED',
-    );
-  }
-}
 
 /**
  * Fetches a monitor owned by the requesting user, or throws 404.
@@ -85,12 +70,30 @@ router.post('/', requireWorkspacePermission('monitor:manage'), validateRequest({
   await assertUrlSafe(data.url);
 
   const db = req.db;
+  let clientId = data.clientId;
+  if (clientId) {
+    const client = await db.client.findFirst({ where: { id: clientId }, select: { id: true } });
+    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+  } else {
+    let defaultClient = await db.client.findFirst({
+      where: { name: 'Default client' },
+      select: { id: true },
+    });
+    if (!defaultClient) {
+      defaultClient = await db.client.create({
+        data: { name: 'Default client' },
+        select: { id: true },
+      });
+    }
+    clientId = defaultClient.id;
+  }
   await assertMonitorSecret(db, data.authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
   await assertMonitorSecret(db, data.headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
   await assertNotificationChannels(db, data.notificationChannelIds, req.user.id);
   const monitor = await db.monitor.create({
     data: {
       ...data,
+      clientId,
       userId: req.user.id,
       ...(data.notificationChannelIds !== undefined
         ? {
@@ -310,6 +313,13 @@ router.patch('/:id', requireWorkspacePermission('monitor:manage'), validateReque
 
   // Ownership check — ensures we update only records owned by this user
   const existing = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
+  if (data.clientId !== undefined) {
+    const client = await db.client.findFirst({
+      where: { id: data.clientId },
+      select: { id: true },
+    });
+    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+  }
   const authSecretId = data.authSecretId === undefined
     ? existing.authSecretId
     : data.authSecretId;
