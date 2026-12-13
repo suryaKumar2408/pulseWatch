@@ -235,10 +235,10 @@ function requestOnce(_url, requestOptions, signal) {
 
 async function readResponseBody(rawResponse, maxBytes) {
   let bodyStream = rawResponse.body;
-  if (!bodyStream) return;
+  if (!bodyStream) return '';
   if (typeof bodyStream[Symbol.asyncIterator] !== 'function') {
     if (typeof bodyStream.cancel === 'function') await bodyStream.cancel();
-    return;
+    return '';
   }
 
   const encoding = String(headerValue(rawResponse.headers || {}, 'content-encoding') || '').toLowerCase();
@@ -251,21 +251,25 @@ async function readResponseBody(rawResponse, maxBytes) {
   }
 
   let size = 0;
+  const chunks = [];
   try {
     for await (const chunk of bodyStream) {
-      size += chunk.length;
+      const buffer = Buffer.from(chunk);
+      size += buffer.length;
       if (size > maxBytes) {
         if (typeof rawResponse.body.destroy === 'function') rawResponse.body.destroy();
         else if (typeof rawResponse.body.cancel === 'function') rawResponse.body.cancel().catch(() => {});
         if (bodyStream !== rawResponse.body) bodyStream.destroy();
         throw new SafeFetchError('TOO_LARGE');
       }
+      chunks.push(buffer);
     }
   } catch (error) {
     if (error instanceof SafeFetchError) throw error;
     if (size > maxBytes) throw new SafeFetchError('TOO_LARGE');
     throw error;
   }
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 function sanitizeError(error) {
@@ -336,6 +340,10 @@ async function safeFetch(rawUrl, options = {}) {
       if (!['cookie', 'host', 'user-agent', 'set-cookie'].includes(key)) headers[key] = value;
     }
     const allowedPorts = parseAllowedPorts(options);
+    const sensitiveHeaders = new Set(
+      (Array.isArray(options.sensitiveHeaders) ? options.sensitiveHeaders : [])
+        .map((name) => String(name).toLowerCase()),
+    );
     const resolver = options.resolve || ((hostname) => dns.lookup(hostname, { all: true, verbatim: true }));
     const requestImpl = options._request || requestOnce;
 
@@ -371,7 +379,7 @@ async function safeFetch(rawUrl, options = {}) {
       const requestOptions = makeRequestOptions(url, chosen.address, chosen.family, method, headers);
       requestOptions.body = body;
       const rawResponse = await requestImpl(url.toString(), requestOptions, controller.signal);
-      await readResponseBody(rawResponse, maxBytes);
+      const bodyText = await readResponseBody(rawResponse, maxBytes);
 
       const status = Number(rawResponse.statusCode ?? rawResponse.status);
       const location = headerValue(rawResponse.headers || {}, 'location');
@@ -384,6 +392,7 @@ async function safeFetch(rawUrl, options = {}) {
         if (nextUrl.origin !== url.origin) {
           delete headers.authorization;
           delete headers['proxy-authorization'];
+          for (const name of sensitiveHeaders) delete headers[name];
         }
         if ([301, 302, 303].includes(status) && method !== 'GET' && method !== 'HEAD') {
           method = 'GET';
@@ -400,6 +409,7 @@ async function safeFetch(rawUrl, options = {}) {
         ok: status >= 200 && status < 300,
         headers: responseHeaders(rawResponse.headers),
         body: null,
+        bodyText,
       };
     }
   })();

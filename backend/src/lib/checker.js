@@ -8,8 +8,8 @@
  *
  * Design principles:
  *  - Never throws to the caller — all errors are captured and returned.
- *  - HTTP method-agnostic: the caller passes the method from monitor config.
- *  - Response body is always discarded to return the connection to the pool.
+ *  - Monitors use GET or HEAD requests only.
+ *  - Response bodies are bounded and drained; only a redacted snippet is retained.
  *  - Timing covers the full request lifecycle (DNS + connect + headers + body drain).
  *  - Error codes are normalised so the worker can make decisions without
  *    parsing raw error messages.
@@ -21,6 +21,8 @@ const { performance } = require('perf_hooks');
 const logger = require('./logger');
 const { safeFetch, SafeFetchError } = require('../net/safeFetch');
 const { SecretString } = require('./secretVault');
+const { evaluateRules, validateRules } = require('../rules/evaluateRules');
+const { redactResponseSnippet } = require('./redact');
 
 // ── Error code constants ───────────────────────────────────────────────────────
 
@@ -203,11 +205,41 @@ const MONITOR_HEADERS = Object.freeze({
   Accept:       '*/*',
 });
 
+function resolveCustomHeader(customHeader) {
+  if (customHeader === undefined || customHeader === null) return null;
+
+  let value = customHeader;
+  if (customHeader instanceof SecretString) {
+    value = customHeader.withValue((serialized) => JSON.parse(serialized));
+  }
+  if (
+    !value
+    || typeof value !== 'object'
+    || Array.isArray(value)
+    || Object.keys(value).length !== 2
+    || !Object.prototype.hasOwnProperty.call(value, 'name')
+    || !Object.prototype.hasOwnProperty.call(value, 'value')
+    || typeof value.name !== 'string'
+    || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(value.name)
+    || ['connection', 'content-length', 'cookie', 'host', 'set-cookie', 'transfer-encoding', 'user-agent']
+      .includes(value.name.toLowerCase())
+    || typeof value.value !== 'string'
+    || /[\r\n]/.test(value.value)
+  ) throw new Error('Configured custom header is invalid');
+
+  return { name: value.name, value: value.value };
+}
+
+function boundedReason(message) {
+  return typeof message === 'string' ? message.slice(0, 500) : null;
+}
+
 // ── Main check function ────────────────────────────────────────────────────────
 
 /**
  * @typedef {object} CheckResult
- * @property {boolean}     success          True when HTTP status was in expectedCodes.
+ * @property {boolean}     success          True when the request and all non-latency rules pass.
+ * @property {boolean}     degraded         True when only one or more latency rules fail.
  * @property {number|null} statusCode       HTTP status, or null on network-level failure.
  * @property {number|null} responseTimeMs   Total ms from sending request to headers received, or null on complete failure (preserved on TIMEOUT).
  * @property {string|null} errorCode        One of ErrorCodes, or null on success.
@@ -223,7 +255,7 @@ const MONITOR_HEADERS = Object.freeze({
  *
  * @param {object}   monitor
  * @param {string}   monitor.url             Target URL
- * @param {string}   [monitor.method]        HTTP verb (GET, HEAD, POST, …) defaults to GET
+ * @param {string}   [monitor.method]        HTTP verb (GET or HEAD), defaults to GET
  * @param {number}   [monitor.timeoutSeconds] Per-request timeout (seconds) defaults to 30
  * @param {number[]} [monitor.expectedCodes] HTTP status codes considered successful defaults to [200]
  * @param {object}   [options]
@@ -256,43 +288,106 @@ async function checkMonitor(monitor, options = {}) {
   }
 
   const method = (monitor.method || 'GET').toUpperCase();
+  if (!['GET', 'HEAD'].includes(method)) {
+    return {
+      success: false,
+      degraded: false,
+      statusCode: null,
+      responseTimeMs: null,
+      errorCode: ErrorCodes.UNKNOWN_ERROR,
+      errorMessage: 'Monitor method must be GET or HEAD',
+      responseSnippet: null,
+    };
+  }
   const timeoutSeconds = monitor.timeoutSeconds ?? 30;
   const expectedCodes = Array.isArray(monitor.expectedCodes) && monitor.expectedCodes.length > 0
     ? monitor.expectedCodes
     : [200];
+  const rules = monitor.rules ?? [];
+  const ruleValidation = validateRules(rules);
+  if (!ruleValidation.valid) {
+    return {
+      success: false,
+      degraded: false,
+      statusCode: null,
+      responseTimeMs: null,
+      errorCode: 'RULE_FAILED',
+      errorMessage: boundedReason(ruleValidation.errors[0]?.message || 'Monitor rules are invalid.'),
+      responseSnippet: null,
+    };
+  }
 
   try {
     const fetchImpl = options._safeFetch ?? safeFetch;
+    const customHeader = resolveCustomHeader(options.customHeader);
+    if (customHeader && options.authorizationToken instanceof SecretString) {
+      throw new Error('Only one monitor credential may be configured');
+    }
     const requestOptions = {
       method,
       timeoutMs: Math.max(1, timeoutSeconds * 1000),
       maxResponseBytes: options.maxResponseBytes,
       headers: MONITOR_HEADERS,
+      sensitiveHeaders: customHeader ? [customHeader.name] : [],
       signal: options.signal,
       ...(options._safeFetchOptions || {}),
     };
-    const makeRequest = (authorizationToken) => fetchImpl(url, {
-      ...requestOptions,
-      headers: authorizationToken
-        ? { ...requestOptions.headers, Authorization: `Bearer ${authorizationToken}` }
-        : requestOptions.headers,
-    });
+    let responseSnippet = null;
+    const makeRequest = async (authorizationToken) => {
+      const response = await fetchImpl(url, {
+        ...requestOptions,
+        headers: {
+          ...requestOptions.headers,
+          ...(authorizationToken ? { Authorization: `Bearer ${authorizationToken}` } : {}),
+          ...(customHeader ? { [customHeader.name]: customHeader.value } : {}),
+        },
+      });
+      const responseBody = typeof response.bodyText === 'string' ? response.bodyText : '';
+      responseSnippet = redactResponseSnippet(
+        responseBody,
+        1024,
+        [authorizationToken, customHeader?.value],
+      );
+      return response;
+    };
     const finalResponse = options.authorizationToken instanceof SecretString
       ? await options.authorizationToken.withValue(makeRequest)
       : await makeRequest(null);
 
     const responseTimeMs = Math.round(performance.now() - startTime);
     const statusCode     = finalResponse.status;
-    const success        = expectedCodes.includes(statusCode);
+    const bodyText = typeof finalResponse.bodyText === 'string' ? finalResponse.bodyText : '';
+    const ruleEvaluation = evaluateRules({ statusCode, latencyMs: responseTimeMs, bodyText }, rules);
+    const failedRules = ruleEvaluation.results.filter((result) => !result.passed);
+    const failedLatencyRules = failedRules.filter((result) => result.rule?.type === 'latency_under');
+    const failedNonLatencyRules = failedRules.filter((result) => result.rule?.type !== 'latency_under');
+    const hasStatusRule = rules.some((rule) => rule?.type === 'status_code_in');
+    const legacyStatusFailure = !hasStatusRule && !expectedCodes.includes(statusCode);
+    const success = !legacyStatusFailure && failedNonLatencyRules.length === 0;
+    const degraded = success && failedLatencyRules.length > 0;
+    const errorCode = degraded
+      ? 'LATENCY_THRESHOLD'
+      : success
+        ? null
+        : legacyStatusFailure ? ErrorCodes.HTTP_ERROR : 'RULE_FAILED';
+    const failureReasons = [
+      ...(legacyStatusFailure ? [`Received HTTP ${statusCode}; expected one of [${expectedCodes.join(', ')}]`] : []),
+      ...failedNonLatencyRules.map((result) => result.message),
+    ];
+    const errorMessage = degraded
+      ? failedLatencyRules.map((result) => result.message).join('; ')
+      : success
+        ? null
+        : failureReasons.join('; ') || 'Configured rules failed.';
 
     return {
       success,
+      degraded,
       statusCode,
       responseTimeMs,
-      errorCode:    success ? null : ErrorCodes.HTTP_ERROR,
-      errorMessage: success
-        ? null
-        : `Received HTTP ${statusCode}; expected one of [${expectedCodes.join(', ')}]`,
+      errorCode,
+      errorMessage: boundedReason(errorMessage),
+      responseSnippet,
     };
   } catch (err) {
     const responseTimeMs     = Math.round(performance.now() - startTime);
@@ -311,7 +406,8 @@ async function checkMonitor(monitor, options = {}) {
       // the timing has no useful meaning (no bytes were exchanged).
       responseTimeMs: errorCode === ErrorCodes.TIMEOUT ? responseTimeMs : null,
       errorCode,
-      errorMessage,
+      errorMessage: boundedReason(errorMessage),
+      responseSnippet: null,
     };
   }
 }

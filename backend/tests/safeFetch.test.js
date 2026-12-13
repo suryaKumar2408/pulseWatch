@@ -164,7 +164,7 @@ describe('safeFetch URL policy', () => {
     expect(request).toHaveBeenCalledTimes(4);
   });
 
-  it('drops authorization on origin changes and never sends cookies', async () => {
+  it('drops authorization and configured credential headers across origins and never sends cookies', async () => {
     const request = jest.fn()
       .mockResolvedValueOnce(response(302, { location: 'https://other.example/next' }))
       .mockResolvedValueOnce(response(200));
@@ -172,16 +172,20 @@ describe('safeFetch URL policy', () => {
       headers: {
         Authorization: 'Bearer sensitive',
         Cookie: 'session=sensitive',
+        'X-API-Key': 'private-custom-key',
         'X-Trace': 'kept',
       },
+      sensitiveHeaders: ['X-API-Key'],
       resolve: publicResolver(),
       _request: request,
     });
 
     expect(request.mock.calls[0][1].headers.authorization).toBe('Bearer sensitive');
+    expect(request.mock.calls[0][1].headers['x-api-key']).toBe('private-custom-key');
     expect(request.mock.calls[0][1].headers.cookie).toBeUndefined();
     expect(request.mock.calls[1][1].headers.authorization).toBeUndefined();
     expect(request.mock.calls[1][1].headers.cookie).toBeUndefined();
+    expect(request.mock.calls[1][1].headers['x-api-key']).toBeUndefined();
     expect(request.mock.calls[1][1].headers['x-trace']).toBe('kept');
     expect(request.mock.calls[0][1].headers['user-agent']).toBe('PulseWatch/1.0');
   });
@@ -195,6 +199,16 @@ describe('safeFetch URL policy', () => {
       _request: async () => ({ statusCode: 200, headers: {}, body }),
     })).rejects.toMatchObject({ code: 'TOO_LARGE' });
     expect(destroy).toHaveBeenCalled();
+  });
+
+  it('returns the fully-read bounded response body for rule evaluation', async () => {
+    const result = await safeFetch('https://example.com/', {
+      resolve: publicResolver(),
+      _request: async () => response(200, {}, 'status=ready'),
+    });
+
+    expect(result.bodyText).toBe('status=ready');
+    expect(result.body).toBeNull();
   });
 
   it('rejects invalid limits instead of accidentally disabling them', async () => {

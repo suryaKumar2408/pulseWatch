@@ -9,6 +9,7 @@ const {
 } = require('../src/queue');
 const createMockDb = require('./helpers/mockDb');
 const { MonitorStatus } = require('../src/lib/stateManager');
+const { checkMonitor } = require('../src/lib/checker');
 
 describe('Background Health Check Processing & Worker', () => {
   let mockDb;
@@ -60,6 +61,109 @@ describe('Background Health Check Processing & Worker', () => {
   // ── Successful Execution ───────────────────────────────────────────────────
 
   describe('Standard execution', () => {
+    it('evaluates rules through safeFetch, decrypts a custom header, and stores only a redacted snippet', async () => {
+      const { SecretString } = require('../src/lib/secretVault');
+      const monitor = {
+        ...ACTIVE_MONITOR,
+        headerSecretId: 'secret-header-1',
+        rules: [{ type: 'latency_under', value: 0 }],
+      };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      mockDb.secret.findFirst.mockResolvedValue({ id: 'secret-header-1', kind: 'MONITOR_CUSTOM_HEADER' });
+      const headerSecret = new SecretString(JSON.stringify({
+        name: 'X-API-Key',
+        value: 'vault-header-value',
+      }));
+      const decryptSecret = jest.fn(() => headerSecret);
+      const safeFetch = jest.fn().mockResolvedValue({
+        status: 200,
+        bodyText: `Bearer response-token opaque-token-abcdefgh1234567890123456 email user@example.com phone +1 415-555-0132 api_key=my-private-key {"token":"json-secret-value"} header="vault-header-value" ${'x'.repeat(1200)}`,
+      });
+      const notifier = jest.fn().mockResolvedValue({ delivered: true });
+      mockProcessCheckResult.mockResolvedValue({
+        monitor,
+        previousStatus: MonitorStatus.UP,
+        currentStatus: MonitorStatus.DEGRADED,
+        transition: null,
+        hasTransition: false,
+        degradedAlert: true,
+        checkResult: { id: 'check-degraded', success: true },
+      });
+
+      await processMonitorCheckJob(
+        { data: { monitorId: MONITOR_ID }, id: 'job-rules' },
+        {
+          db: mockDb,
+          checkMonitor,
+          safeFetch,
+          decryptSecret,
+          processCheckResult: mockProcessCheckResult,
+          dispatchStateChangeNotification: notifier,
+        },
+      );
+
+      expect(mockDb.secret.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: 'secret-header-1',
+          userId: monitor.userId,
+          kind: 'MONITOR_CUSTOM_HEADER',
+        },
+      });
+      expect(decryptSecret).toHaveBeenCalled();
+      expect(safeFetch).toHaveBeenCalledWith(
+        monitor.url,
+        expect.objectContaining({
+          headers: expect.objectContaining({ 'X-API-Key': 'vault-header-value' }),
+          sensitiveHeaders: ['X-API-Key'],
+        }),
+      );
+      const checkResult = mockProcessCheckResult.mock.calls[0][1];
+      expect(checkResult).toEqual(expect.objectContaining({
+        success: true,
+        degraded: true,
+        statusCode: 200,
+        responseSnippet: expect.any(String),
+      }));
+      expect(Buffer.byteLength(checkResult.responseSnippet, 'utf8')).toBeLessThanOrEqual(1024);
+      expect(checkResult.responseSnippet).not.toMatch(/response-token|opaque-token-abcdefgh|user@example\.com|415-555-0132|my-private-key|json-secret-value|vault-header-value/);
+      expect(mockProcessCheckResult.mock.calls[0][1]).not.toHaveProperty('headers');
+      expect(notifier).toHaveBeenCalledWith(expect.objectContaining({
+        degradedAlert: true,
+        transition: expect.objectContaining({ from: MonitorStatus.DEGRADED, to: MonitorStatus.DEGRADED }),
+      }));
+    });
+
+    it('times out a hanging safeFetch so its worker job completes', async () => {
+      const monitor = { ...ACTIVE_MONITOR, timeoutSeconds: 0.03 };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      const safeFetch = jest.fn((_url, options) => new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          const error = new Error('aborted');
+          error.name = 'AbortError';
+          reject(error);
+        }, { once: true });
+      }));
+      const startedAt = Date.now();
+
+      await processMonitorCheckJob(
+        { data: { monitorId: MONITOR_ID }, id: 'job-hanging' },
+        {
+          db: mockDb,
+          checkMonitor,
+          safeFetch,
+          processCheckResult: mockProcessCheckResult,
+        },
+      );
+
+      expect(Date.now() - startedAt).toBeLessThan(250);
+      expect(safeFetch).toHaveBeenCalled();
+      expect(mockProcessCheckResult).toHaveBeenCalledWith(
+        MONITOR_ID,
+        expect.objectContaining({ success: false, errorCode: 'TIMEOUT' }),
+        expect.objectContaining({ db: mockDb }),
+      );
+    });
+
     it('executes check, updates state, and persists check result', async () => {
       mockDb.monitor.findUnique.mockResolvedValue(ACTIVE_MONITOR);
 

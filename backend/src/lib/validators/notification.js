@@ -18,7 +18,7 @@ const listNotificationsSchema = z.object({
 
   status: z.enum(['PENDING', 'DELIVERED', 'FAILED']).optional(),
 
-  event: z.enum(['MONITOR_DOWN', 'MONITOR_RECOVERED']).optional(),
+  event: z.enum(['MONITOR_DOWN', 'MONITOR_RECOVERED', 'MONITOR_DEGRADED']).optional(),
 
   order: z.enum(['asc', 'desc']).default('desc'),
 }).strict();

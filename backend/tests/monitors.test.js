@@ -122,6 +122,59 @@ describe('POST /api/v1/monitors', () => {
     expect(mockDb.monitor.create.mock.calls[0][0].data.authSecretId).toBe('auth-secret-1');
   });
 
+  it('links an owned custom-header secret and accepts GET or HEAD with rules', async () => {
+    mockDb.secret.findFirst.mockResolvedValue({ id: 'header-secret-1' });
+    mockDb.monitor.create.mockImplementation(({ data }) =>
+      Promise.resolve({ ...MONITOR_FIXTURE, ...data, id: 'new-monitor' }),
+    );
+
+    const res = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Custom header API',
+        url: 'https://example.com/health',
+        method: 'HEAD',
+        headerSecretId: 'header-secret-1',
+        rules: [{ type: 'latency_under', value: 500 }],
+      });
+
+    expect(res.status).toBe(201);
+    expect(mockDb.secret.findFirst).toHaveBeenCalledWith({
+      where: {
+        id: 'header-secret-1',
+        userId: USER_ID,
+        kind: 'MONITOR_CUSTOM_HEADER',
+      },
+      select: { id: true },
+    });
+    expect(mockDb.monitor.create.mock.calls[0][0].data).toEqual(expect.objectContaining({
+      method: 'HEAD',
+      headerSecretId: 'header-secret-1',
+      rules: [{ type: 'latency_under', value: 500 }],
+    }));
+  });
+
+  it('rejects methods other than GET or HEAD and conflicting credential references', async () => {
+    const methodResponse = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({ name: 'POST monitor', url: 'https://example.com', method: 'POST' });
+    const credentialsResponse = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Conflicting credentials',
+        url: 'https://example.com',
+        authSecretId: 'auth-secret',
+        headerSecretId: 'header-secret',
+      });
+
+    expect(methodResponse.status).toBe(400);
+    expect(credentialsResponse.status).toBe(400);
+    expect(mockDb.monitor.create).not.toHaveBeenCalled();
+  });
+
   it('rejects monitor-auth secrets owned by another user or of another kind', async () => {
     mockDb.secret.findFirst.mockResolvedValue(null);
 

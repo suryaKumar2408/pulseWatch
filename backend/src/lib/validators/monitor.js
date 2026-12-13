@@ -1,10 +1,11 @@
 'use strict';
 
 const { z } = require('zod');
+const { validateRules } = require('../../rules/evaluateRules');
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
-const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const HTTP_METHODS = ['GET', 'HEAD'];
 const MONITOR_SORT_FIELDS = ['name', 'createdAt', 'updatedAt', 'status', 'lastCheckedAt'];
 
 /**
@@ -65,19 +66,39 @@ const monitorBaseSchema = z.object({
     .max(20, 'At most 20 expected status codes allowed')
     .default([200]),
 
+  rules: z.array(z.unknown()).default([]).superRefine((rules, context) => {
+    for (const error of validateRules(rules).errors) {
+      context.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: error.message,
+        path: error.index === null ? [] : [error.index],
+      });
+    }
+  }),
+
   enabled: z.boolean().default(true),
   authSecretId: z.string().min(1).max(128).nullable().optional(),
+  headerSecretId: z.string().min(1).max(128).nullable().optional(),
 }).strict();
 
 // ── Create ────────────────────────────────────────────────────────────────────
 
-const createMonitorSchema = monitorBaseSchema.refine(
-  (data) => data.timeoutSeconds < data.intervalSeconds,
-  {
-    message: 'Timeout must be less than the monitoring interval',
-    path: ['timeoutSeconds'],
-  },
-);
+const createMonitorSchema = monitorBaseSchema.superRefine((data, context) => {
+  if (data.timeoutSeconds >= data.intervalSeconds) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Timeout must be less than the monitoring interval',
+      path: ['timeoutSeconds'],
+    });
+  }
+  if (data.authSecretId != null && data.headerSecretId != null) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'Configure either a bearer token or a custom header, not both',
+      path: ['headerSecretId'],
+    });
+  }
+});
 
 // ── Update ────────────────────────────────────────────────────────────────────
 // All fields optional (PATCH semantics). Same constraints as create.
@@ -86,16 +107,19 @@ const createMonitorSchema = monitorBaseSchema.refine(
 const updateMonitorSchema = monitorBaseSchema
   .partial()
   .refine(
-    (data) => {
-      // Only validate timeout < interval when both are provided in the same request
-      if (data.timeoutSeconds !== undefined && data.intervalSeconds !== undefined) {
-        return data.timeoutSeconds < data.intervalSeconds;
-      }
-      return true;
-    },
+    (data) => data.timeoutSeconds === undefined
+      || data.intervalSeconds === undefined
+      || data.timeoutSeconds < data.intervalSeconds,
     {
       message: 'Timeout must be less than the monitoring interval',
       path: ['timeoutSeconds'],
+    },
+  )
+  .refine(
+    (data) => !(data.authSecretId != null && data.headerSecretId != null),
+    {
+      message: 'Configure either a bearer token or a custom header, not both',
+      path: ['headerSecretId'],
     },
   );
 
@@ -116,7 +140,7 @@ const listMonitorsSchema = z.object({
     .max(100, 'Limit must be at most 100')
     .default(20),
 
-  status: z.enum(['UNKNOWN', 'UP', 'DOWN']).optional(),
+  status: z.enum(['UNKNOWN', 'UP', 'DEGRADED', 'DOWN']).optional(),
 
   // Accept "true" / "false" strings from query params
   enabled: z

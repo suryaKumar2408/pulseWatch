@@ -52,13 +52,13 @@ async function requireMonitorOwnership(db, monitorId, userId) {
   return monitor;
 }
 
-async function assertMonitorAuthSecret(db, secretId, userId) {
+async function assertMonitorSecret(db, secretId, userId, kind, label) {
   if (secretId == null) return;
   const secret = await db.secret.findFirst({
-    where: { id: secretId, userId, kind: 'MONITOR_AUTH_TOKEN' },
+    where: { id: secretId, userId, kind },
     select: { id: true },
   });
-  if (!secret) throw createError('Monitor auth secret not found', 400, 'VALIDATION_ERROR');
+  if (!secret) throw createError(`Monitor ${label} secret not found`, 400, 'VALIDATION_ERROR');
 }
 
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
@@ -69,7 +69,8 @@ router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res
   await assertUrlSafe(data.url);
 
   const db = getDb();
-  await assertMonitorAuthSecret(db, data.authSecretId, req.user.id);
+  await assertMonitorSecret(db, data.authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
+  await assertMonitorSecret(db, data.headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
   const monitor = await db.monitor.create({
     data: {
       ...data,
@@ -289,7 +290,18 @@ router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonit
   const authSecretId = data.authSecretId === undefined
     ? existing.authSecretId
     : data.authSecretId;
-  await assertMonitorAuthSecret(db, authSecretId, req.user.id);
+  const headerSecretId = data.headerSecretId === undefined
+    ? existing.headerSecretId
+    : data.headerSecretId;
+  if (authSecretId != null && headerSecretId != null) {
+    throw createError(
+      'Configure either a bearer token or a custom header, not both',
+      400,
+      'VALIDATION_ERROR',
+    );
+  }
+  await assertMonitorSecret(db, authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
+  await assertMonitorSecret(db, headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
 
   // Validate cross-field constraints between incoming updates and existing values
   const effectiveTimeout = data.timeoutSeconds ?? existing.timeoutSeconds;

@@ -92,12 +92,21 @@ named database and Redis volumes.
 
 ## Secret vault and key rotation
 
-The API accepts secrets of kind `MONITOR_AUTH_TOKEN`, `SLACK_WEBHOOK_URL`,
-`TELEGRAM_BOT_SETTINGS`, or `SIGNING_SECRET` at `/api/v1/secrets`. Secret values
+The API accepts secrets of kind `MONITOR_AUTH_TOKEN`, `MONITOR_CUSTOM_HEADER`,
+`SLACK_WEBHOOK_URL`, `TELEGRAM_BOT_SETTINGS`, or `SIGNING_SECRET` at `/api/v1/secrets`. Secret values
 are encrypted with AES-256-GCM before storage. Secret responses return only
 `[REDACTED]`; monitor credentials can be linked by `authSecretId`, and are
 decrypted only by the worker immediately before a check. Store structured
 Telegram settings as a JSON string. Secret names are user-scoped and unique.
+
+Monitor checks use `GET` or `HEAD`, with optional JSON rules. A bearer-token
+secret uses `authSecretId`. A custom-header secret uses `headerSecretId` and a
+JSON-string value shaped like `{"name":"X-API-Key","value":"the-secret"}`.
+Configure one credential reference per monitor; secret values remain encrypted
+at rest and are never included in check history. Latency-only rule failures set
+the monitor to `DEGRADED` without creating downtime or an incident; the worker
+alerts after three consecutive degraded checks and sends a recovery alert.
+Stored response snippets are redacted and limited to 1 KiB.
 
 `VAULT_KEYS` is a JSON object whose values are base64-encoded 32-byte keys.
 `VAULT_CURRENT_KEY_ID` must name one of those keys. Every API, scheduler, and

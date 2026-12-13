@@ -21,7 +21,7 @@ const { processCheckResult } = require('../lib/stateManager');
 const { dispatchStateChangeNotification } = require('../notifications/notificationService');
 const config = require('../config');
 const logger = require('../lib/logger');
-const { getVault } = require('../lib/secretVault');
+const { getVault, SecretString } = require('../lib/secretVault');
 
 const DEFAULT_CONCURRENCY = 10;
 
@@ -62,22 +62,73 @@ async function processMonitorCheckJob(job, dependencies = {}) {
   }
 
   // safeFetch enforces the destination policy immediately before connecting.
-  let checkOptions;
-  if (monitor.authSecretId) {
+  let checkOptions = {};
+  if (monitor.authSecretId && monitor.headerSecretId) {
+    throw new Error('Only one monitor credential may be configured');
+  }
+  const credential = monitor.authSecretId
+    ? {
+      id: monitor.authSecretId,
+      kind: 'MONITOR_AUTH_TOKEN',
+      option: 'authorizationToken',
+    }
+    : monitor.headerSecretId
+      ? {
+        id: monitor.headerSecretId,
+        kind: 'MONITOR_CUSTOM_HEADER',
+        option: 'customHeader',
+      }
+      : null;
+
+  if (credential) {
     const secret = await db.secret.findFirst({
       where: {
-        id: monitor.authSecretId,
+        id: credential.id,
         userId: monitor.userId,
-        kind: 'MONITOR_AUTH_TOKEN',
+        kind: credential.kind,
       },
     });
-    if (!secret) throw new Error('Configured monitor auth secret is unavailable');
+    if (!secret) throw new Error('Configured monitor credential is unavailable');
     const decryptSecret = dependencies.decryptSecret ?? ((record) => getVault().decrypt(record));
-    checkOptions = { authorizationToken: decryptSecret(secret) };
+    const decrypted = decryptSecret(secret);
+    if (!(decrypted instanceof SecretString)) {
+      throw new Error('Configured monitor credential could not be decrypted');
+    }
+    checkOptions[credential.option] = decrypted;
   }
-  const checkResult = checkOptions
-    ? await checkFn(monitor, checkOptions)
-    : await checkFn(monitor);
+  if (dependencies.safeFetch) checkOptions._safeFetch = dependencies.safeFetch;
+
+  const configuredTimeout = Number(monitor.timeoutSeconds ?? 30);
+  const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+    ? Math.max(1, configuredTimeout * 1000)
+    : 30_000;
+  const controller = new AbortController();
+  const hasCheckOptions = Object.keys(checkOptions).length > 0;
+  let timeoutHandle;
+  const checkPromise = Promise.resolve().then(() => (
+    hasCheckOptions
+      ? checkFn(monitor, { ...checkOptions, signal: controller.signal })
+      : checkFn(monitor)
+  ));
+  const timeoutPromise = new Promise((resolve) => {
+    timeoutHandle = setTimeout(() => {
+      controller.abort();
+      resolve({
+        success: false,
+        statusCode: null,
+        responseTimeMs: timeoutMs,
+        errorCode: 'TIMEOUT',
+        errorMessage: 'Request timed out before a response was received',
+        responseSnippet: null,
+      });
+    }, timeoutMs);
+  });
+  let checkResult;
+  try {
+    checkResult = await Promise.race([checkPromise, timeoutPromise]);
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
 
   // 3. Update monitor state and persist check result in PostgreSQL
   // Note: Database errors will throw here and trigger BullMQ job retry
@@ -85,14 +136,25 @@ async function processMonitorCheckJob(job, dependencies = {}) {
 
   // 4. Trigger notification on state transition (outage or recovery)
   let notificationOutcome = null;
-  if (stateOutcome.hasTransition) {
+  const outageTransition = stateOutcome.hasTransition
+    && (stateOutcome.transition?.to === 'DOWN' || stateOutcome.transition?.from === 'DOWN');
+  const degradedRecovery = stateOutcome.hasTransition
+    && stateOutcome.transition?.from === 'DEGRADED'
+    && stateOutcome.transition?.to === 'UP'
+    && stateOutcome.degradedRecovery;
+  if (outageTransition || degradedRecovery || stateOutcome.degradedAlert) {
     const notifyFn = dependencies.dispatchStateChangeNotification ?? dispatchStateChangeNotification;
     try {
       notificationOutcome = await notifyFn({
         monitor:     stateOutcome.monitor ?? monitor,
-        transition:  stateOutcome.transition,
+        transition:  stateOutcome.transition ?? {
+          from: 'DEGRADED',
+          to: 'DEGRADED',
+          timestamp: checkResult.checkedAt ?? new Date(),
+        },
         incident:    stateOutcome.incident,
         checkResult,
+        degradedAlert: Boolean(stateOutcome.degradedAlert),
         db,
         registry:    dependencies.registry,
       });

@@ -356,6 +356,7 @@ export default function Monitors() {
               >
                 <option value="ALL">All Statuses</option>
                 <option value="UP">UP Only</option>
+                <option value="DEGRADED">DEGRADED Only</option>
                 <option value="DOWN">DOWN Only</option>
                 <option value="UNKNOWN">UNKNOWN Only</option>
               </select>
