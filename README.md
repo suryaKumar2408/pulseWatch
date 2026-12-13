@@ -135,6 +135,42 @@ both packages on every push and pull request.
 Workspace roles, API selection, migration backup, and rollback procedures are
 documented in [docs/WORKSPACES.md](docs/WORKSPACES.md).
 
+## Clients and quick-add monitors
+
+Clients are workspace-scoped records with a name, optional contact email, and
+notes. Create and manage them through `POST`, `GET`, `PATCH`, and `DELETE`
+`/api/clients` routes. Select a workspace with `X-Workspace-Id`; without it,
+the personal workspace is used. Clients with monitors cannot be deleted.
+
+Create a monitor for a client without writing rules by hand:
+
+```http
+POST /api/clients/{clientId}/monitors/quick-add
+Authorization: Bearer <token>
+Content-Type: application/json
+
+{
+  "preset": "website_contains_keyword",
+  "url": "https://example.com",
+  "options": { "keyword": "Welcome" }
+}
+```
+
+Available presets and their options:
+
+| Preset | Options |
+|---|---|
+| `website_is_up` | None |
+| `website_contains_keyword` | `keyword` text |
+| `api_returns_field` | `path` in dot notation and `expectedValue` |
+| `ssl_expiring` | None; requires HTTPS and uses the existing certificate alerts |
+| `slow_response` | `milliseconds` threshold |
+
+Quick-add validates the generated rules through the regular monitor schema and
+applies the same URL/SSRF checks as monitor creation. `GET /api/clients`
+returns each client's worst current monitor status, total open incidents, and
+lowest known SSL days in one batched query.
+
 ---
 
 ## Project Structure

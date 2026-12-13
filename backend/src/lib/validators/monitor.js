@@ -36,6 +36,8 @@ const monitorBaseSchema = z.object({
     .url('Must be a valid URL')
     .refine(isAllowedScheme, 'URL must use http or https'),
 
+  clientId: z.string().min(1).max(128).optional(),
+
   method: z.enum(HTTP_METHODS, {
     errorMap: () => ({ message: `Method must be one of: ${HTTP_METHODS.join(', ')}` }),
   }).default('GET'),

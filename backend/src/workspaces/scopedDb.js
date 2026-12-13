@@ -9,6 +9,7 @@ const TENANT_MODELS = new Set([
   'notification',
   'membership',
   'workspaceInvitation',
+  'client',
 ]);
 
 const SCOPED_METHODS = new Set([

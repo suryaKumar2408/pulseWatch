@@ -19,6 +19,13 @@ function createMockDb() {
       update: jest.fn(),
       delete: jest.fn(),
     },
+    client: {
+      create: jest.fn(async ({ data }) => ({ id: 'mock-client-id', ...data })),
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
     membership: {
       create: jest.fn(async ({ data }) => data),
       findUnique: jest.fn(),
