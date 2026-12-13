@@ -1,13 +1,10 @@
-import { Activity, LayoutDashboard, Monitor, AlertCircle, BarChart3, FileText, Settings, LogOut, X } from 'lucide-react';
+import { Activity, Users, Bell, Settings, LogOut, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 
 const navItems = [
-  { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
-  { to: '/monitors',  icon: Monitor,         label: 'Monitors' },
-  { to: '/incidents', icon: AlertCircle,     label: 'Incidents' },
-  { to: '/analytics', icon: BarChart3,       label: 'Analytics' },
-  { to: '/reports',   icon: FileText,        label: 'Reports' },
+  { to: '/clients', icon: Users, label: 'Clients' },
+  { to: '/incidents', icon: Bell, label: 'Alerts' },
 ];
 
 export default function Sidebar({ isOpen = false, onClose }) {
@@ -49,7 +46,6 @@ export default function Sidebar({ isOpen = false, onClose }) {
           <NavLink
             key={to}
             to={to}
-            end={to === '/dashboard'}
             className={({ isActive }) => `nav-link${isActive ? ' active' : ''}`}
             onClick={onClose}
           >

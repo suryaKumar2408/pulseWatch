@@ -15,6 +15,12 @@ const { maskWebhookRecipient } = require('../notifications/notificationService')
 const { registerMaintenanceWindowRoutes } = require('./maintenanceWindowRoutes');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
+const { createRedisRateLimiter } = require('../middleware/rateLimiter');
+const { safeFetch, SafeFetchError } = require('../net/safeFetch');
+const { getCertificateInfo } = require('../net/certificateInfo');
+const { evaluateRules } = require('../rules/evaluateRules');
+const { presets } = require('../clients/monitorPresets');
+const { z } = require('zod');
 const {
   requireWorkspaceScope,
   requireWorkspacePermission,
@@ -26,6 +32,99 @@ const router = Router();
 // req.user.id is set by requireAuth and scopes every query.
 router.use(requireAuth, requireWorkspaceScope);
 router.workspaceScoped = true;
+
+const testMonitorSchema = z.object({
+  preset: z.enum(Object.keys(presets)),
+  url: z.string().url().max(2048).refine((value) => {
+    try {
+      return ['http:', 'https:'].includes(new URL(value).protocol);
+    } catch {
+      return false;
+    }
+  }),
+  options: z.record(z.unknown()).default({}),
+}).strict();
+
+const monitorTestRateLimiter = createRedisRateLimiter({
+  keyPrefix: 'monitor-test',
+  windowMs: 60 * 1000,
+  max: 10,
+  keyGenerator: (req) => `${req.workspaceId}:${req.user.id}`,
+});
+
+router.post(
+  '/test',
+  requireWorkspacePermission('monitor:manage'),
+  monitorTestRateLimiter,
+  validateRequest({ body: testMonitorSchema }),
+  async (req, res) => {
+    const { preset: presetId, url, options } = testMonitorSchema.parse(req.body);
+    const preset = presets[presetId];
+    const validatedOptions = preset.options.parse(options);
+    if (preset.requiresHttps && new URL(url).protocol !== 'https:') {
+      throw createError('This preset requires an HTTPS URL', 400, 'VALIDATION_ERROR');
+    }
+
+    const startedAt = Date.now();
+    const timeoutMs = presetId === 'slow_response'
+      ? Math.min(30_000, validatedOptions.milliseconds + 1_000)
+      : 5000;
+    let response;
+    try {
+      response = await safeFetch(url, { timeoutMs, maxResponseBytes: 1024 * 1024 });
+    } catch (error) {
+      if (!(error instanceof SafeFetchError)) throw error;
+      return res.json({
+        data: {
+          passed: false,
+          message: error.message,
+          statusCode: null,
+          responseTimeMs: Date.now() - startedAt,
+        },
+      });
+    }
+
+    const rules = preset.buildRules(validatedOptions);
+    if (presetId === 'ssl_expiring') {
+      const target = new URL(url);
+      const certificateInfo = await getCertificateInfo(
+        target.hostname,
+        Number(target.port || 443),
+      );
+      return res.json({
+        data: {
+          passed: certificateInfo.valid,
+          message: certificateInfo.valid
+            ? `SSL certificate is valid for ${certificateInfo.daysRemaining} more days.`
+            : certificateInfo.error || 'SSL certificate is invalid.',
+          statusCode: response.status,
+          responseTimeMs: Date.now() - startedAt,
+          sslDaysRemaining: certificateInfo.daysRemaining,
+        },
+      });
+    }
+
+    const evaluation = evaluateRules({
+      statusCode: response.status,
+      latencyMs: Date.now() - startedAt,
+      bodyText: response.bodyText,
+    }, rules);
+    const firstResult = evaluation.results[0];
+    const message = presetId === 'website_is_up'
+      ? `Website responded with HTTP ${response.status}.`
+      : firstResult?.message || (evaluation.passed
+        ? 'Website responded successfully.'
+        : 'The monitor check did not pass.');
+    return res.json({
+      data: {
+        passed: evaluation.passed,
+        message,
+        statusCode: response.status,
+        responseTimeMs: Date.now() - startedAt,
+      },
+    });
+  },
+);
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
