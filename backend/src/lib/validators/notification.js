@@ -47,4 +47,18 @@ const createNotificationChannelSchema = z.discriminatedUnion('channel', [
   }).strict(),
 ]);
 
-module.exports = { listNotificationsSchema, createNotificationChannelSchema };
+const updateNotificationChannelSchema = z.object({
+  name: z.string().trim().min(1).max(100).optional(),
+  recipient: z.string().max(320).optional(),
+  webhookUrl: z.string().min(1).max(4096).optional(),
+  signingSecret: z.string().min(1).max(65536).optional(),
+}).strict().refine(
+  (data) => Object.keys(data).length > 0,
+  'At least one field must be provided',
+);
+
+module.exports = {
+  listNotificationsSchema,
+  createNotificationChannelSchema,
+  updateNotificationChannelSchema,
+};

@@ -14,6 +14,10 @@ require the corresponding `:manage` permission.
 - `POST /api/clients/:clientId/maintenance-windows`
 - `DELETE /api/clients/:clientId/maintenance-windows/:windowId`
 
+Client detail includes a scheduling form and separate upcoming and past window
+lists. The form uses `Asia/Kolkata` and validates the end time and 30-day limit
+before submitting.
+
 Create requests accept `startAt`, `endAt`, optional `reason` (up to 500
 characters), and optional IANA `timezone`. Timezone-free ISO-8601 local date
 times use `Asia/Kolkata` by default; timestamps with an explicit UTC offset

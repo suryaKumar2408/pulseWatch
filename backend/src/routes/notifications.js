@@ -11,7 +11,10 @@ const {
 } = require('../notifications/notificationService');
 const { defaultRegistry } = require('../notifications/providers');
 const { validateSlackHook, validateWebhookUrl } = require('../notifications/providers');
-const { createNotificationChannelSchema } = require('../lib/validators/notification');
+const {
+  createNotificationChannelSchema,
+  updateNotificationChannelSchema,
+} = require('../lib/validators/notification');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 const {
   requireWorkspaceScope,
@@ -37,6 +40,8 @@ function channelResponse(channel) {
     recipient: ['EMAIL', 'TELEGRAM'].includes(channel.channel)
       ? channel.recipient
       : MASKED_SECRET,
+    targetSecretId: channel.targetSecretId || null,
+    signingSecretId: channel.signingSecretId || null,
     targetConfigured: Boolean(channel.targetSecretId),
     signingSecretConfigured: Boolean(channel.signingSecretId),
     createdAt: channel.createdAt,
@@ -101,6 +106,88 @@ router.post('/channels', requireWorkspacePermission('channel:update'), validateR
   });
   return res.status(201).json({ data: channelResponse(channel) });
 });
+
+router.patch(
+  '/channels/:id',
+  requireWorkspacePermission('channel:update'),
+  validateRequest({ params: idParamsSchema, body: updateNotificationChannelSchema }),
+  async (req, res) => {
+    const db = req.db;
+    const channel = await db.notificationChannelEndpoint.findFirst({
+      where: { id: req.params.id, userId: req.user.id },
+    });
+    if (!channel || (channel.workspaceId && channel.workspaceId !== req.workspaceId)) {
+      throw createError('Notification channel not found', 404, 'NOT_FOUND');
+    }
+
+    const data = updateNotificationChannelSchema.parse(req.body);
+    const candidate = {
+      channel: channel.channel,
+      name: data.name ?? channel.name,
+    };
+    if (['EMAIL', 'TELEGRAM'].includes(channel.channel)) {
+      candidate.recipient = data.recipient ?? channel.recipient;
+    } else {
+      candidate.targetSecretId = channel.targetSecretId;
+      if (channel.channel === 'WEBHOOK') {
+        candidate.signingSecretId = channel.signingSecretId;
+      }
+    }
+    const validated = createNotificationChannelSchema.parse(candidate);
+    const secretKinds = CHANNEL_SECRET_KINDS[channel.channel];
+    if (data.webhookUrl !== undefined && !secretKinds?.target) {
+      throw createError('This channel does not support a webhook URL', 400, 'VALIDATION_ERROR');
+    }
+    if (data.signingSecret !== undefined && !secretKinds?.signing) {
+      throw createError('This channel does not support a signing secret', 400, 'VALIDATION_ERROR');
+    }
+
+    let targetSecret;
+    if (data.webhookUrl !== undefined) {
+      targetSecret = await assertOwnedSecret(db, channel.targetSecretId, req.user.id, secretKinds.target);
+      try {
+        if (channel.channel === 'SLACK') validateSlackHook(data.webhookUrl);
+        else {
+          if (new URL(data.webhookUrl).protocol !== 'https:') throw new Error('HTTPS required');
+          validateWebhookUrl(data.webhookUrl);
+        }
+      } catch {
+        throw createError('Notification channel URL is invalid', 400, 'VALIDATION_ERROR');
+      }
+    }
+    let signingSecret;
+    if (data.signingSecret !== undefined) {
+      signingSecret = await assertOwnedSecret(
+        db,
+        channel.signingSecretId,
+        req.user.id,
+        secretKinds.signing,
+      );
+    }
+
+    const update = { name: validated.name };
+    if (validated.recipient !== undefined) update.recipient = validated.recipient;
+    const updated = await db.$transaction(async (transactionDb) => {
+      if (targetSecret) {
+        await transactionDb.secret.update({
+          where: { id: targetSecret.id },
+          data: getVault().encrypt(data.webhookUrl),
+        });
+      }
+      if (signingSecret) {
+        await transactionDb.secret.update({
+          where: { id: signingSecret.id },
+          data: getVault().encrypt(data.signingSecret),
+        });
+      }
+      return transactionDb.notificationChannelEndpoint.update({
+        where: { id: channel.id },
+        data: update,
+      });
+    });
+    return res.json({ data: channelResponse(updated) });
+  },
+);
 
 router.post(
   '/channels/:id/test',

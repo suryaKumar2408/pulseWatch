@@ -603,6 +603,104 @@ describe('Notification System for Monitoring State Changes', () => {
       });
     });
 
+    it('updates an owned channel and returns only secret references', async () => {
+      mockDb.notificationChannelEndpoint.findFirst.mockResolvedValue({
+        id: 'channel-email-1',
+        userId: USER_ID,
+        workspaceId: 'personal_user-notif-001',
+        name: 'Operations',
+        channel: 'EMAIL',
+        recipient: 'ops@example.com',
+      });
+      mockDb.notificationChannelEndpoint.update.mockImplementation(({ data }) => ({
+        id: 'channel-email-1',
+        userId: USER_ID,
+        name: data.name,
+        channel: 'EMAIL',
+        recipient: data.recipient,
+        targetSecretId: 'private-secret-id',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      }));
+
+      const res = await request(app)
+        .patch('/api/v1/notifications/channels/channel-email-1')
+        .set('Authorization', AUTH_HEADER)
+        .send({ name: 'Primary operations', recipient: 'primary@example.com' });
+
+      expect(res.status).toBe(200);
+      expect(res.body.data).toEqual(expect.objectContaining({
+        name: 'Primary operations',
+        recipient: 'primary@example.com',
+      }));
+      expect(res.body.data.targetSecretId).toBe('private-secret-id');
+      expect(JSON.stringify(res.body)).not.toContain('private-webhook-url');
+    });
+
+    it('validates and encrypts a replacement webhook before updating its channel', async () => {
+      const channel = {
+        id: 'channel-slack-1',
+        userId: USER_ID,
+        workspaceId: 'personal_user-notif-001',
+        name: 'Slack alerts',
+        channel: 'SLACK',
+        recipient: null,
+        targetSecretId: 'secret-slack-1',
+      };
+      mockDb.notificationChannelEndpoint.findFirst.mockResolvedValue(channel);
+      mockDb.secret.findFirst.mockResolvedValue({
+        id: 'secret-slack-1',
+        userId: USER_ID,
+        kind: 'SLACK_WEBHOOK_URL',
+        ...getVault().encrypt('https://hooks.slack.com/services/T000/B000/old'),
+      });
+      mockDb.secret.update.mockResolvedValue({ id: 'secret-slack-1' });
+      mockDb.notificationChannelEndpoint.update.mockImplementation(({ data }) => ({
+        ...channel,
+        ...data,
+      }));
+
+      const replacementUrl = 'https://hooks.slack.com/services/T000/B000/new';
+      const res = await request(app)
+        .patch('/api/v1/notifications/channels/channel-slack-1')
+        .set('Authorization', AUTH_HEADER)
+        .send({ webhookUrl: replacementUrl });
+
+      expect(res.status).toBe(200);
+      expect(mockDb.secret.update).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ id: 'secret-slack-1' }),
+        data: expect.objectContaining({ ciphertext: expect.any(String) }),
+      }));
+      expect(JSON.stringify(mockDb.secret.update.mock.calls)).not.toContain(replacementUrl);
+      expect(JSON.stringify(res.body)).not.toContain(replacementUrl);
+    });
+
+    it('does not replace a stored webhook when the new URL is invalid', async () => {
+      mockDb.notificationChannelEndpoint.findFirst.mockResolvedValue({
+        id: 'channel-slack-1',
+        userId: USER_ID,
+        workspaceId: 'personal_user-notif-001',
+        name: 'Slack alerts',
+        channel: 'SLACK',
+        targetSecretId: 'secret-slack-1',
+      });
+      mockDb.secret.findFirst.mockResolvedValue({
+        id: 'secret-slack-1',
+        userId: USER_ID,
+        kind: 'SLACK_WEBHOOK_URL',
+        ...getVault().encrypt('https://hooks.slack.com/services/T000/B000/old'),
+      });
+
+      const res = await request(app)
+        .patch('/api/v1/notifications/channels/channel-slack-1')
+        .set('Authorization', AUTH_HEADER)
+        .send({ webhookUrl: 'https://hooks.slack.com.evil.example/services/a/b/c' });
+
+      expect(res.status).toBe(400);
+      expect(mockDb.secret.update).not.toHaveBeenCalled();
+      expect(mockDb.notificationChannelEndpoint.update).not.toHaveBeenCalled();
+    });
+
     it('rejects a Slack hook URL outside the allowed host even when it is vault-backed', async () => {
       mockDb.secret.findFirst.mockResolvedValue({
         id: 'secret-slack-url',

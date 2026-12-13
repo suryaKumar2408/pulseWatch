@@ -65,6 +65,9 @@ function mockClientDetail() {
     if (path === '/api/clients/client-1/status-page') {
       return Promise.reject({ response: { status: 404 } });
     }
+    if (path === '/api/clients/client-1/maintenance-windows') {
+      return Promise.resolve({ data: { data: [] } });
+    }
     return Promise.reject(new Error(`Unexpected API request: ${path}`));
   });
 }
@@ -115,6 +118,9 @@ describe('Clients', () => {
       }
       if (path === '/api/clients/client-new/status-page') {
         return Promise.reject({ response: { status: 404 } });
+      }
+      if (path === '/api/clients/client-new/maintenance-windows') {
+        return Promise.resolve({ data: { data: [] } });
       }
       return Promise.reject(new Error(`Unexpected API request: ${path}`));
     });
@@ -230,6 +236,9 @@ describe('Clients', () => {
       }
       if (path === '/api/clients/client-1/status-page') {
         return Promise.resolve({ data: { data: { slug: 'acme-status', published: true } } });
+      }
+      if (path === '/api/clients/client-1/maintenance-windows') {
+        return Promise.resolve({ data: { data: [] } });
       }
       return Promise.reject(new Error(`Unexpected API request: ${path}`));
     });
