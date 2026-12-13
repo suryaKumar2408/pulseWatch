@@ -51,10 +51,12 @@ const updateStatusPageSchema = z.object({
 }).strict().refine((data) => Object.keys(data).length > 0, 'At least one field is required');
 
 const statusPageSlugParamsSchema = z.object({ slug: slugSchema }).strict();
+const statusPageSlugAvailabilityQuerySchema = z.object({ slug: slugSchema }).strict();
 
 module.exports = {
   RESERVED_STATUS_PAGE_SLUGS,
   createStatusPageSchema,
   updateStatusPageSchema,
   statusPageSlugParamsSchema,
+  statusPageSlugAvailabilityQuerySchema,
 };

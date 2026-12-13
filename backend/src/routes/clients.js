@@ -12,12 +12,14 @@ const {
 } = require('../lib/validators/client');
 const { createMonitorSchema } = require('../lib/validators/monitor');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
+const { getDb } = require('../lib/db');
 const { getRedis } = require('../lib/redis');
 const { presets } = require('../clients/monitorPresets');
 const { summarizeClient } = require('../clients/summarizeClient');
 const {
   createStatusPageSchema,
   updateStatusPageSchema,
+  statusPageSlugAvailabilityQuerySchema,
 } = require('../lib/validators/statusPage');
 const {
   requireWorkspaceScope,
@@ -127,6 +129,24 @@ router.post(
       }
       throw error;
     }
+  },
+);
+
+router.get(
+  '/:id/status-page/slug-availability',
+  requireWorkspacePermission('client:manage'),
+  validateRequest({
+    params: clientIdParamsSchema,
+    query: statusPageSlugAvailabilityQuerySchema,
+  }),
+  async (req, res) => {
+    const client = await req.db.client.findFirst({ where: { id: req.params.id } });
+    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+    const existing = await getDb().statusPage.findFirst({
+      where: { slug: req.query.slug },
+      select: { clientId: true },
+    });
+    return res.json({ data: { available: !existing || existing.clientId === client.id } });
   },
 );
 

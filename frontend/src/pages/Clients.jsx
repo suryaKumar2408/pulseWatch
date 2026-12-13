@@ -3,6 +3,7 @@ import { ArrowLeft, ExternalLink, Plus, RefreshCw } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import api from '../lib/api';
 import StatusBadge from '../components/ui/StatusBadge';
+import StatusPageSettings from './StatusPageSettings';
 import './Clients.css';
 
 const PRESETS = [
@@ -505,6 +506,13 @@ function ClientDetail({ clientId, openWizard }) {
         {statusPage?.slug && !statusPage.published && <span>Status page is not published yet.</span>}
         {!statusPage && <span>No status page set up yet.</span>}
       </div>
+
+      <StatusPageSettings
+        clientId={clientId}
+        clientName={client.name}
+        statusPage={statusPage}
+        onSaved={setStatusPage}
+      />
 
       <section className="client-detail-section" aria-labelledby="client-monitors-title">
         <div className="client-section-heading">

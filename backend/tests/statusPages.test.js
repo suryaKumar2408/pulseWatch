@@ -119,6 +119,36 @@ describe('/api/clients/:id/status-page', () => {
     return request(app)[method](path).set('Authorization', AUTH_HEADER);
   }
 
+  it('checks status page slug availability without exposing the matching page', async () => {
+    const clientId = 'client-status';
+    db.client.findFirst.mockResolvedValue({ id: clientId, workspaceId: WORKSPACE_ID });
+    db.statusPage.findFirst
+      .mockResolvedValueOnce({
+        id: 'page-1',
+        clientId,
+        workspaceId: WORKSPACE_ID,
+      })
+      .mockResolvedValueOnce({
+        id: 'page-2',
+        clientId: 'another-client',
+        workspaceId: WORKSPACE_ID,
+      })
+      .mockResolvedValueOnce(null);
+
+    const existing = await asUser('get', `/api/clients/${clientId}/status-page/slug-availability?slug=acme-status`);
+    const taken = await asUser('get', `/api/clients/${clientId}/status-page/slug-availability?slug=taken-status`);
+    const free = await asUser('get', `/api/clients/${clientId}/status-page/slug-availability?slug=free-status`);
+
+    expect(existing.status).toBe(200);
+    expect(existing.body.data).toEqual({ available: true });
+    expect(taken.body.data).toEqual({ available: false });
+    expect(free.body.data).toEqual({ available: true });
+    expect(db.statusPage.findFirst).toHaveBeenNthCalledWith(1, {
+      where: { slug: 'acme-status' },
+      select: { clientId: true },
+    });
+  });
+
   it('creates only one page per client and scopes cross-workspace access', async () => {
     const clientId = 'client-status';
     const body = {
