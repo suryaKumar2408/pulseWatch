@@ -4,6 +4,9 @@ import { Outlet } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import ToastContainer from './ui/ToastContainer';
 import { useAuth } from '../hooks/useAuth';
+import FeedbackButton from './FeedbackButton';
+import OnboardingChecklist from './OnboardingChecklist';
+import './launchEssentials.css';
 
 export default function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -60,6 +63,7 @@ export default function Layout({ children }) {
           </div>
 
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <FeedbackButton />
             {/* Workspace / User Indicator */}
             <div
               style={{
@@ -121,7 +125,10 @@ export default function Layout({ children }) {
         </header>
 
         {/* Dynamic page content */}
-        <div className="app-content">{children || <Outlet />}</div>
+        <div className="app-content">
+          <OnboardingChecklist />
+          {children || <Outlet />}
+        </div>
       </main>
     </div>
   );

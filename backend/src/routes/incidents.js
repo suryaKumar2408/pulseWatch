@@ -1,6 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
+const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
 const { requireAuth } = require('../middleware/auth');
 const { listIncidentsSchema } = require('../lib/validators/incident');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
@@ -13,7 +14,7 @@ const {
 
 const router = Router();
 
-router.use(requireAuth, requireWorkspaceScope);
+router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
 
 // ── GET /api/v1/incidents ─────────────────────────────────────────────────────

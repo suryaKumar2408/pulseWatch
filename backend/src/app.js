@@ -26,6 +26,9 @@ const workspacesRouter    = require('./routes/workspaces');
 const clientsRouter       = require('./routes/clients');
 const publicStatusRouter  = require('./routes/publicStatus');
 const monthlyReportsRouter = require('./routes/monthlyReports');
+const onboardingRouter = require('./routes/onboarding');
+const feedbackRouter = require('./routes/feedback');
+const adminRouter = require('./routes/admin');
 
 /**
  * Creates and configures the Express application.
@@ -119,6 +122,9 @@ function createApp() {
   app.use('/api/v1/workspaces',    workspacesRouter);
   app.use('/api/clients',          clientsRouter);
   app.use('/api/reports',          monthlyReportsRouter);
+  app.use('/api/v1/onboarding',    onboardingRouter);
+  app.use('/api/v1/feedback',      feedbackRouter);
+  app.use('/api/v1/admin',         adminRouter);
   app.use('/api/public/status',    publicStatusRouter);
 
   // ── 404 handler ──────────────────────────────────────────────────────────

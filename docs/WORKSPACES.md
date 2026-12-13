@@ -19,7 +19,9 @@ The policy is defined in `backend/src/workspaces/permissions.js`.
   delete the workspace.
 - The last OWNER cannot be removed or demoted.
 
-The application currently has no Client model or client endpoints.
+Clients, monitors, channels, published status pages, and report previews are
+tracked per workspace. See [Launch essentials](./LAUNCH_ESSENTIALS.md) for
+workspace capacity limits and the onboarding checklist.
 
 ## Invitations
 

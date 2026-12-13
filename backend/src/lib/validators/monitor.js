@@ -45,7 +45,7 @@ const monitorBaseSchema = z.object({
   intervalSeconds: z
     .number({ invalid_type_error: 'Interval must be a number' })
     .int('Interval must be a whole number')
-    .min(30, 'Minimum interval is 30 seconds')
+    .min(1, 'Interval must be at least one second')
     .max(86_400, 'Maximum interval is 86400 seconds (24 hours)')
     .default(60),
 

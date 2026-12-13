@@ -81,7 +81,7 @@ The API, PostgreSQL, Redis, and frontend host ports bind to loopback by default;
 PostgreSQL and Redis are not exposed publicly. Put a TLS reverse proxy such as
 Caddy in front of `127.0.0.1:8080`, and allow only ports 80/443 through the VPS
 firewall. PostgreSQL and Redis data persist in named volumes. Back up PostgreSQL
-with `bash scripts/backup.sh`; see
+with `node scripts/backup.js`; see
 [docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment, backup, and restore
 procedures.
 
@@ -116,6 +116,9 @@ npm run dev              # Vite dev server on :5173 with API proxy to :3000
 
 ---
 
+For Windows local development with Docker Desktop, see
+[docs/WINDOWS_SETUP.md](docs/WINDOWS_SETUP.md).
+
 ## Running Tests
 
 ```bash
@@ -134,6 +137,8 @@ both packages on every push and pull request.
 
 Workspace roles, API selection, migration backup, and rollback procedures are
 documented in [docs/WORKSPACES.md](docs/WORKSPACES.md).
+Launch safety limits, onboarding, feedback, and platform metrics are described
+in [docs/LAUNCH_ESSENTIALS.md](docs/LAUNCH_ESSENTIALS.md).
 
 ## Clients and quick-add monitors
 

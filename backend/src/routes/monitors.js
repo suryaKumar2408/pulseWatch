@@ -16,21 +16,29 @@ const { registerMaintenanceWindowRoutes } = require('./maintenanceWindowRoutes')
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 const { createRedisRateLimiter } = require('../middleware/rateLimiter');
+const { enforceMinimumMonitorInterval } = require('../middleware/monitorIntervalLimit');
 const { safeFetch, SafeFetchError } = require('../net/safeFetch');
 const { getCertificateInfo } = require('../net/certificateInfo');
 const { evaluateRules } = require('../rules/evaluateRules');
 const { presets } = require('../clients/monitorPresets');
 const { z } = require('zod');
+const limits = require('../config/limits');
+const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
 const {
   requireWorkspaceScope,
   requireWorkspacePermission,
 } = require('../workspaces/middleware');
+const {
+  assertWorkspaceCapacity,
+  createWithinWorkspaceLimit,
+  assertMinimumMonitorInterval,
+} = require('../workspaces/limits');
 
 const router = Router();
 
 // All monitor routes require authentication.
 // req.user.id is set by requireAuth and scopes every query.
-router.use(requireAuth, requireWorkspaceScope);
+router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
 
 const testMonitorSchema = z.object({
@@ -164,9 +172,16 @@ async function assertNotificationChannels(db, channelIds, userId) {
 
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
-router.post('/', requireWorkspacePermission('monitor:manage'), validateRequest({ body: createMonitorSchema }), async (req, res) => {
+router.post('/', requireWorkspacePermission('monitor:manage'), enforceMinimumMonitorInterval, validateRequest({ body: createMonitorSchema }), async (req, res) => {
   const data = createMonitorSchema.parse(req.body);
 
+  assertMinimumMonitorInterval(data.intervalSeconds, limits.minimumMonitorIntervalSeconds);
+  await assertWorkspaceCapacity(req.db, {
+    model: 'monitor',
+    limit: limits.monitorsPerWorkspace,
+    errorCode: 'MAX_MONITORS_REACHED',
+    message: 'This workspace has reached its monitor limit',
+  });
   await assertUrlSafe(data.url);
 
   const db = req.db;
@@ -180,17 +195,27 @@ router.post('/', requireWorkspacePermission('monitor:manage'), validateRequest({
       select: { id: true },
     });
     if (!defaultClient) {
-      defaultClient = await db.client.create({
+      defaultClient = await createWithinWorkspaceLimit(db, {
+        model: 'client',
+        limit: limits.clientsPerWorkspace,
+        errorCode: 'MAX_CLIENTS_REACHED',
+        message: 'This workspace has reached its client limit',
+      }, (transactionDb) => transactionDb.client.create({
         data: { name: 'Default client' },
         select: { id: true },
-      });
+      }));
     }
     clientId = defaultClient.id;
   }
   await assertMonitorSecret(db, data.authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
   await assertMonitorSecret(db, data.headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
   await assertNotificationChannels(db, data.notificationChannelIds, req.user.id);
-  const monitor = await db.monitor.create({
+  const monitor = await createWithinWorkspaceLimit(db, {
+    model: 'monitor',
+    limit: limits.monitorsPerWorkspace,
+    errorCode: 'MAX_MONITORS_REACHED',
+    message: 'This workspace has reached its monitor limit',
+  }, (transactionDb) => transactionDb.monitor.create({
     data: {
       ...data,
       clientId,
@@ -202,7 +227,7 @@ router.post('/', requireWorkspacePermission('monitor:manage'), validateRequest({
         }
         : {}),
     },
-  });
+  }));
 
   logger.info({ monitorId: monitor.id, userId: req.user.id }, 'Monitor created');
 
@@ -402,7 +427,7 @@ router.get('/:id/analytics', requireWorkspacePermission('monitor:read'), validat
 
 // ── PATCH /api/v1/monitors/:id ────────────────────────────────────────────────
 
-router.patch('/:id', requireWorkspacePermission('monitor:manage'), validateRequest({ params: idParamsSchema, body: updateMonitorSchema }), async (req, res) => {
+router.patch('/:id', requireWorkspacePermission('monitor:manage'), enforceMinimumMonitorInterval, validateRequest({ params: idParamsSchema, body: updateMonitorSchema }), async (req, res) => {
   const data = updateMonitorSchema.parse(req.body);
 
   // Validate new URL if being changed
@@ -441,6 +466,7 @@ router.patch('/:id', requireWorkspacePermission('monitor:manage'), validateReque
   // Validate cross-field constraints between incoming updates and existing values
   const effectiveTimeout = data.timeoutSeconds ?? existing.timeoutSeconds;
   const effectiveInterval = data.intervalSeconds ?? existing.intervalSeconds;
+  assertMinimumMonitorInterval(effectiveInterval, limits.minimumMonitorIntervalSeconds);
   if (effectiveTimeout >= effectiveInterval) {
     throw createError(
       'Timeout must be less than the monitoring interval',

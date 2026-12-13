@@ -18,6 +18,40 @@ describe('startup environment validation', () => {
     expect(config.NODE_ENV).toBe('production');
     expect(config.PORT).toBe(3000);
     expect(config.JWT_EXPIRES_IN).toBe('15m');
+    expect(config.MAX_CLIENTS_PER_WORKSPACE).toBe(25);
+    expect(config.MAX_MONITORS_PER_WORKSPACE).toBe(100);
+    expect(config.MIN_MONITOR_INTERVAL_SECONDS).toBe(30);
+    expect(config.MAX_MEMBERS_PER_WORKSPACE).toBe(10);
+    expect(config.WORKSPACE_REQUEST_LIMIT).toBe(300);
+  });
+
+  it('accepts environment overrides for safety limits and parses platform admin IDs', () => {
+    const config = validateEnvironment({
+      ...validEnvironment,
+      MAX_CLIENTS_PER_WORKSPACE: '8',
+      MAX_MONITORS_PER_WORKSPACE: '42',
+      MIN_MONITOR_INTERVAL_SECONDS: '90',
+      MAX_MEMBERS_PER_WORKSPACE: '5',
+      WORKSPACE_REQUEST_LIMIT: '250',
+      PLATFORM_ADMIN_USER_IDS: 'admin-a, admin-b',
+    });
+
+    expect(config).toEqual(expect.objectContaining({
+      MAX_CLIENTS_PER_WORKSPACE: 8,
+      MAX_MONITORS_PER_WORKSPACE: 42,
+      MIN_MONITOR_INTERVAL_SECONDS: 90,
+      MAX_MEMBERS_PER_WORKSPACE: 5,
+      WORKSPACE_REQUEST_LIMIT: 250,
+      PLATFORM_ADMIN_USER_IDS: ['admin-a', 'admin-b'],
+    }));
+  });
+
+  it('rejects invalid safety-limit environment values', () => {
+    expect(() => validateEnvironment({
+      ...validEnvironment,
+      MAX_CLIENTS_PER_WORKSPACE: '0',
+      MIN_MONITOR_INTERVAL_SECONDS: '86401',
+    })).toThrow(/MAX_CLIENTS_PER_WORKSPACE[\s\S]*MIN_MONITOR_INTERVAL_SECONDS/);
   });
 
   it('reports all missing and invalid required settings together', () => {
@@ -40,6 +74,36 @@ describe('startup environment validation', () => {
     expect(() => validateEnvironment({
       ...validEnvironment,
       VAULT_CURRENT_KEY_ID: 'not-configured',
-    })).toThrow(/VAULT_CURRENT_KEY_ID must match an id in VAULT_KEYS/);
+    })).toThrow(/VAULT_CURRENT_KEY_ID/);
+  });
+
+  it('does not disclose environment values in validation errors', () => {
+    const markers = [
+      'unique-node-env-marker-7f2a',
+      'unique-database-url-marker-8b3c',
+      'unique-redis-url-marker-9d4e',
+      'unique-jwt-secret-marker-1a5f',
+    ];
+    let message = '';
+
+    try {
+      validateEnvironment({
+        ...validEnvironment,
+        NODE_ENV: markers[0],
+        DATABASE_URL: markers[1],
+        REDIS_URL: markers[2],
+        JWT_SECRET: markers[3],
+      });
+    } catch (error) {
+      message = error.message;
+    }
+
+    expect(message).toContain('NODE_ENV');
+    expect(message).toContain('DATABASE_URL');
+    expect(message).toContain('REDIS_URL');
+    expect(message).toContain('JWT_SECRET');
+    for (const marker of markers) {
+      expect(message).not.toContain(marker);
+    }
   });
 });

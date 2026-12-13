@@ -78,6 +78,15 @@ const envSchema = z.object({
     .default('15m'),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  MAX_CLIENTS_PER_WORKSPACE: z.coerce.number().int().positive().default(25),
+  MAX_MONITORS_PER_WORKSPACE: z.coerce.number().int().positive().default(100),
+  MIN_MONITOR_INTERVAL_SECONDS: z.coerce.number().int().positive().max(86_400).default(30),
+  MAX_MEMBERS_PER_WORKSPACE: z.coerce.number().int().positive().default(10),
+  WORKSPACE_REQUEST_LIMIT: z.coerce.number().int().positive().default(300),
+  WORKSPACE_REQUEST_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  PLATFORM_ADMIN_USER_IDS: z.string().default('').transform((value) => (
+    value.split(',').map((id) => id.trim()).filter(Boolean)
+  )),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(50),
   ENABLE_BACKGROUND_WORKER: z
     .preprocess((value) => value !== 'false' && value !== '0' && value !== false, z.boolean())
@@ -114,12 +123,13 @@ const envSchema = z.object({
 
 class EnvironmentValidationError extends Error {
   constructor(issues) {
-    const details = issues
-      .map((issue) => `  ${issue.path.join('.') || 'environment'}: ${issue.message}`)
-      .join('\n');
+    const variables = [...new Set(
+      issues.map((issue) => issue.path[0]).filter(Boolean)
+    )];
+    const details = variables.map((variable) => `  ${variable}`).join('\n');
     super(`Configuration error - missing or invalid env vars:\n${details}`);
     this.name = 'EnvironmentValidationError';
-    this.issues = issues;
+    this.variables = variables;
   }
 }
 

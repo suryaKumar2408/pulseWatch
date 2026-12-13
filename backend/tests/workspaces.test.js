@@ -209,7 +209,8 @@ const routeStack = createApp()._router.stack;
 const tenantRouteCases = routeStack
   .filter((mount) => mount.handle && Array.isArray(mount.handle.stack)
     && mount.regexp?.toString().includes('api\\/v1')
-    && !mount.regexp.toString().includes('api\\/v1\\/auth'))
+    && !mount.regexp.toString().includes('api\\/v1\\/auth')
+    && !mount.regexp.toString().includes('api\\/v1\\/admin'))
   .flatMap((mount) => mount.handle.stack
     .filter((layer) => layer.route)
     .filter((layer) => !(mount.regexp.toString().includes('workspaces')

@@ -1,6 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
+const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
 const { getVault, MASKED_SECRET } = require('../lib/secretVault');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
@@ -24,7 +25,7 @@ const {
 
 const router = Router();
 
-router.use(requireAuth, requireWorkspaceScope);
+router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
 
 const CHANNEL_SECRET_KINDS = Object.freeze({
