@@ -3,6 +3,35 @@
 require('dotenv').config();
 const { z } = require('zod');
 
+function isAllowedOrigins(value) {
+  const origins = value.split(',').map((origin) => origin.trim());
+  return origins.length > 0 && origins.every((origin) => {
+    if (!origin || origin === '*') return false;
+    try {
+      const parsed = new URL(origin);
+      return ['http:', 'https:'].includes(parsed.protocol) && parsed.origin === origin;
+    } catch {
+      return false;
+    }
+  });
+}
+
+function isStrongJwtSecret(value) {
+  const frequencies = new Map();
+  for (const character of value) {
+    frequencies.set(character, (frequencies.get(character) || 0) + 1);
+  }
+  const entropy = [...frequencies.values()].reduce((total, count) => {
+    const probability = count / value.length;
+    return total - probability * Math.log2(probability);
+  }, 0);
+
+  return frequencies.size >= 12
+    && entropy >= 3.5
+    && !/(.)\1{4,}/.test(value)
+    && !/CHANGE_ME/i.test(value);
+}
+
 const envSchema = z.object({
   // ── Server ─────────────────────────────────────────────────────────────────
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -18,11 +47,20 @@ const envSchema = z.object({
   REDIS_URL: z.string().url(),
 
   // ── CORS ───────────────────────────────────────────────────────────────────
-  CORS_ORIGIN: z.string().default('http://localhost:5173'),
+  CORS_ORIGIN: z
+    .string()
+    .refine(isAllowedOrigins, 'CORS_ORIGIN must be a comma-separated allowlist of exact HTTP(S) origins')
+    .default('http://localhost:5173'),
 
   // ── Authentication ─────────────────────────────────────────────────────────
-  JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
-  JWT_EXPIRES_IN: z.string().default('7d'),
+  JWT_SECRET: z
+    .string()
+    .min(32, 'JWT_SECRET must be at least 32 characters')
+    .refine(isStrongJwtSecret, 'JWT_SECRET must have high entropy and not be a placeholder'),
+  JWT_EXPIRES_IN: z
+    .string()
+    .regex(/^(?:[1-9]|1[0-5])m$/, 'JWT_EXPIRES_IN must be between 1m and 15m')
+    .default('15m'),
 
   // ── Rate Limiting ──────────────────────────────────────────────────────────
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),

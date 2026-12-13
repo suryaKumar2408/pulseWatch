@@ -21,6 +21,6 @@ const listIncidentsSchema = z.object({
   monitorId: z.string().optional(),
 
   order: z.enum(['asc', 'desc']).default('desc'),
-});
+}).strict();
 
 module.exports = { listIncidentsSchema };

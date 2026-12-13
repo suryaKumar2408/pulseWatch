@@ -10,7 +10,10 @@ const { randomUUID } = require('crypto');
  * back in the X-Request-Id response header for tracing.
  */
 function requestId(req, res, next) {
-  const id = req.headers['x-request-id'] || randomUUID();
+  const suppliedId = req.headers['x-request-id'];
+  const id = typeof suppliedId === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(suppliedId)
+    ? suppliedId
+    : randomUUID();
   req.id = id;
   res.setHeader('X-Request-Id', id);
   next();

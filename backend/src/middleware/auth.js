@@ -21,27 +21,37 @@ async function requireAuth(req, _res, next) {
 
   const token = authHeader.slice(7);
 
+  let payload;
   try {
-    const payload = jwt.verify(token, config.JWT_SECRET);
-
-    if (!payload.sub) {
-      return next(createError('Invalid token payload', 401, 'INVALID_TOKEN'));
-    }
-
-    const revoked = await isTokenRevoked(token);
-    if (revoked) {
-      return next(createError('Token has been revoked', 401, 'TOKEN_REVOKED'));
-    }
-
-    req.user = { id: payload.sub };
-    req.token = token;
-    return next();
+    payload = jwt.verify(token, config.JWT_SECRET);
   } catch (err) {
     if (err.name === 'TokenExpiredError') {
       return next(createError('Token has expired', 401, 'TOKEN_EXPIRED'));
     }
     return next(createError('Invalid or malformed token', 401, 'INVALID_TOKEN'));
   }
+
+  if (
+    typeof payload.sub !== 'string'
+    || !payload.sub
+    || !Number.isInteger(payload.iat)
+    || !Number.isInteger(payload.exp)
+    || payload.exp <= payload.iat
+    || payload.exp - payload.iat > 15 * 60
+  ) {
+    return next(createError('Invalid token payload', 401, 'INVALID_TOKEN'));
+  }
+
+  const revoked = await isTokenRevoked(token);
+  if (revoked) {
+    return next(createError('Token has been revoked', 401, 'TOKEN_REVOKED'));
+  }
+
+  req.user = { id: payload.sub };
+  req.token = token;
+  return next();
 }
+
+requireAuth.isAuthMiddleware = true;
 
 module.exports = { requireAuth };

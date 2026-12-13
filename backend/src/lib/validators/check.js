@@ -37,6 +37,6 @@ const listChecksSchema = z.object({
   to: dateQuerySchema.optional(),
 
   order: z.enum(['asc', 'desc']).default('desc'),
-});
+}).strict();
 
 module.exports = { listChecksSchema };

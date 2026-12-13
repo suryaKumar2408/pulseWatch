@@ -33,7 +33,7 @@ const OTHER_USER = 'user-checks-002';
 const MONITOR_ID = 'monitor-checks-100';
 
 function makeToken(userId = USER_ID) {
-  return jwt.sign({ sub: userId }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign({ sub: userId }, process.env.JWT_SECRET, { expiresIn: '15m' });
 }
 
 const AUTH_HEADER = `Bearer ${makeToken()}`;

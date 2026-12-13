@@ -66,7 +66,7 @@ const monitorBaseSchema = z.object({
     .default([200]),
 
   enabled: z.boolean().default(true),
-});
+}).strict();
 
 // ── Create ────────────────────────────────────────────────────────────────────
 
@@ -126,6 +126,6 @@ const listMonitorsSchema = z.object({
   sort: z.enum(MONITOR_SORT_FIELDS).default('createdAt'),
 
   order: z.enum(['asc', 'desc']).default('desc'),
-});
+}).strict();
 
 module.exports = { createMonitorSchema, updateMonitorSchema, listMonitorsSchema };

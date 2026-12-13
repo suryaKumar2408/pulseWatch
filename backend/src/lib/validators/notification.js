@@ -21,6 +21,6 @@ const listNotificationsSchema = z.object({
   event: z.enum(['MONITOR_DOWN', 'MONITOR_RECOVERED']).optional(),
 
   order: z.enum(['asc', 'desc']).default('desc'),
-});
+}).strict();
 
 module.exports = { listNotificationsSchema };

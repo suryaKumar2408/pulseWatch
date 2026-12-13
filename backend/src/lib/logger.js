@@ -2,6 +2,7 @@
 
 const pino = require('pino');
 const config = require('../config');
+const { redactSensitive } = require('./redact');
 
 /**
  * Application-wide structured logger.
@@ -34,6 +35,9 @@ const logger = pino({
       'headers.cookie',
     ],
     censor: '[REDACTED]',
+  },
+  formatters: {
+    log: (object) => redactSensitive(object),
   },
   ...(config.NODE_ENV === 'development'
     ? {
