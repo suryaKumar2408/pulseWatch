@@ -19,6 +19,7 @@ const { getDb } = require('../lib/db');
 const { checkMonitor } = require('../lib/checker');
 const { processCheckResult } = require('../lib/stateManager');
 const { dispatchStateChangeNotification } = require('../notifications/notificationService');
+const { checkMonitorCertificate } = require('../lib/certificateMonitor');
 const config = require('../config');
 const logger = require('../lib/logger');
 const { getVault, SecretString } = require('../lib/secretVault');
@@ -167,6 +168,14 @@ async function processMonitorCheckJob(job, dependencies = {}) {
     }
   }
 
+  const certificateOutcome = await checkMonitorCertificate(monitor, {
+    db,
+    now: dependencies.now,
+    getCertificateInfo: dependencies.getCertificateInfo,
+    dispatchCertificateNotification: dependencies.dispatchCertificateNotification,
+    registry: dependencies.registry,
+  });
+
   logger.debug(
     {
       monitorId:      monitor.id,
@@ -192,6 +201,7 @@ async function processMonitorCheckJob(job, dependencies = {}) {
     transition:     stateOutcome.transition,
     incident:       stateOutcome.incident ?? null,
     notification:   notificationOutcome ?? null,
+    certificate:    certificateOutcome,
     ignoredAsStale: stateOutcome.ignoredAsStale ?? false,
   };
 }

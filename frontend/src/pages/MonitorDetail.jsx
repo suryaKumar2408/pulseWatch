@@ -513,6 +513,25 @@ export default function MonitorDetail() {
                   </strong>
                 </div>
 
+                {monitor.url.toLowerCase().startsWith('https://') && (
+                  <div
+                    className="meta-chip"
+                    style={{
+                      color: monitor.certificateInfo?.valid === false
+                        || monitor.certificateInfo?.daysRemaining <= 7
+                        ? 'var(--color-down)'
+                        : 'var(--color-text-muted)',
+                    }}
+                  >
+                    <ShieldCheck size={12} />
+                    <span>
+                      TLS certificate: {monitor.certificateInfo?.daysRemaining != null
+                        ? `${monitor.certificateInfo.daysRemaining} days remaining`
+                        : 'waiting for first check'}
+                    </span>
+                  </div>
+                )}
+
                 {monitor.consecutiveSuccesses > 0 && (
                   <div className="meta-chip" style={{ color: 'var(--color-up)' }}>
                     <CheckCircle2 size={12} />
@@ -1100,6 +1119,7 @@ export default function MonitorDetail() {
                 ) : (
                   notifications.map((notif) => {
                     const isDown = notif.event === 'MONITOR_DOWN';
+                    const isCertificate = notif.event === 'MONITOR_CERTIFICATE';
                     const isDelivered = notif.status === 'DELIVERED';
                     const isFailed = notif.status === 'FAILED';
                     const isRetrying = retryingIds.has(notif.id);
@@ -1121,8 +1141,8 @@ export default function MonitorDetail() {
                         </td>
 
                         <td>
-                          <span className={`event-badge ${isDown ? 'event-badge-down' : 'event-badge-recovered'}`}>
-                            {isDown ? '▼ OUTAGE' : '▲ RECOVERED'}
+                          <span className={`event-badge ${isDown || isCertificate ? 'event-badge-down' : 'event-badge-recovered'}`}>
+                            {isCertificate ? 'CERTIFICATE' : isDown ? '▼ OUTAGE' : '▲ RECOVERED'}
                           </span>
                         </td>
 

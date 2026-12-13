@@ -16,6 +16,7 @@ function createMockDb() {
       findUnique: jest.fn(),
       findFirst:  jest.fn(),
       findMany:   jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       update:     jest.fn(),
       delete:     jest.fn(),
       count:      jest.fn(),
