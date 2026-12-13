@@ -25,7 +25,13 @@ Edit `.env` and set separate random `POSTGRES_PASSWORD` and `JWT_SECRET` values:
 ```bash
 openssl rand -hex 32
 openssl rand -hex 32
+node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 ```
+
+Put the final value in `VAULT_KEYS` as a JSON object such as
+`{"v1":"<base64-key>"}` and set `VAULT_CURRENT_KEY_ID=v1`. Keep vault keys
+outside version control; see [docs/OPERATIONS.md](docs/OPERATIONS.md) for key
+rotation.
 
 ### 2. Start services
 

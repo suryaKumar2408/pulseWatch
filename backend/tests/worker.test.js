@@ -91,6 +91,44 @@ describe('Background Health Check Processing & Worker', () => {
         }),
       );
     });
+
+    it('decrypts a monitor auth token only for the worker check and passes it as a masked value', async () => {
+      const { createVault, SecretString } = require('../src/lib/secretVault');
+      const vault = createVault({
+        keys: { test: Buffer.alloc(32, 1) },
+        currentKeyId: 'test',
+      });
+      const monitor = { ...ACTIVE_MONITOR, authSecretId: 'secret-auth-1' };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      mockDb.secret.findFirst.mockResolvedValue({
+        id: 'secret-auth-1',
+        userId: monitor.userId,
+        kind: 'MONITOR_AUTH_TOKEN',
+        ...vault.encrypt('worker-only-token'),
+      });
+
+      await processMonitorCheckJob(
+        { data: { monitorId: MONITOR_ID }, id: 'job-auth' },
+        {
+          db: mockDb,
+          checkMonitor: mockCheckMonitor,
+          processCheckResult: mockProcessCheckResult,
+          decryptSecret: (record) => vault.decrypt(record),
+        },
+      );
+
+      expect(mockDb.secret.findFirst).toHaveBeenCalledWith({
+        where: {
+          id: 'secret-auth-1',
+          userId: monitor.userId,
+          kind: 'MONITOR_AUTH_TOKEN',
+        },
+      });
+      const options = mockCheckMonitor.mock.calls[0][1];
+      expect(options.authorizationToken).toBeInstanceOf(SecretString);
+      expect(String(options.authorizationToken)).toBe('[REDACTED]');
+      expect(options.authorizationToken.withValue((value) => value)).toBe('worker-only-token');
+    });
   });
 
   // ── Separation of Monitoring Failure vs Infrastructure Failure ──────────────

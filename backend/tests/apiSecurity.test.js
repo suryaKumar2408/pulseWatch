@@ -88,6 +88,27 @@ describe('API authentication characterization', () => {
     expect(result.stderr).toMatch(/JWT_SECRET/);
   });
 
+  it('fails fast when vault encryption keys are missing', () => {
+    const env = {
+      ...process.env,
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgresql://test:test@localhost:5432/test',
+      REDIS_URL: 'redis://localhost:6379/1',
+      JWT_SECRET: 'test-jwt-secret-must-be-at-least-32-characters-long',
+    };
+    delete env.VAULT_KEYS;
+    delete env.VAULT_CURRENT_KEY_ID;
+    const result = spawnSync(process.execPath, ['-e', "require('./src/config')"], {
+      cwd: require('path').join(__dirname, '..'),
+      env,
+      encoding: 'utf8',
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/VAULT_KEYS/);
+    expect(result.stderr).toMatch(/VAULT_CURRENT_KEY_ID/);
+  });
+
   it('fails fast when JWT expiry is longer than 15 minutes', () => {
     const env = {
       ...process.env,
@@ -387,6 +408,7 @@ describe('API security baseline gaps', () => {
       url: '/reset?token=reset-secret&state=ok',
       details: 'Request included token=raw-secret',
       nested: { refreshToken: 'refresh-secret' },
+      vaultRecord: { ciphertext: 'encrypted-value', authTag: 'encrypted-tag' },
     })).toEqual({
       authorization: '[REDACTED]',
       password: '[REDACTED]',
@@ -394,6 +416,7 @@ describe('API security baseline gaps', () => {
       url: '/reset?token=[REDACTED]&state=ok',
       details: 'Request included token=[REDACTED]',
       nested: { refreshToken: '[REDACTED]' },
+      vaultRecord: { ciphertext: '[REDACTED]', authTag: '[REDACTED]' },
     });
   });
 

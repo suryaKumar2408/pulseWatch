@@ -1,6 +1,6 @@
 'use strict';
 
-const SENSITIVE_KEY = /(authorization|password|token|cookie|secret|api.?key|webhook.?url)/i;
+const SENSITIVE_KEY = /(authorization|password|token|cookie|secret|api.?key|webhook.?url|ciphertext|auth.?tag)/i;
 const BEARER_TOKEN = /\bBearer\s+\S+/gi;
 const SENSITIVE_ASSIGNMENT = /((?:authorization|password|access_token|refresh_token|token|cookie|secret|api[_-]?key)\s*[:=]\s*)["']?[^&\s"'`]*/gi;
 const SENSITIVE_QUERY = /([?&](?:authorization|password|token|access_token|refresh_token|cookie|secret|api_key)=)[^&#]*/gi;

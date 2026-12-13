@@ -101,6 +101,43 @@ describe('POST /api/v1/monitors', () => {
     expect(callArg.data.userId).toBe(USER_ID);
   });
 
+  it('links only an owned monitor-auth secret without returning its value', async () => {
+    mockDb.secret.findFirst.mockResolvedValue({ id: 'auth-secret-1' });
+    mockDb.monitor.create.mockImplementation(({ data }) =>
+      Promise.resolve({ ...MONITOR_FIXTURE, ...data, id: 'new-monitor' }),
+    );
+
+    const res = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Authenticated API',
+        url: 'https://example.com/health',
+        authSecretId: 'auth-secret-1',
+      });
+
+    expect(res.status).toBe(201);
+    expect(res.body.data.authSecretId).toBe('auth-secret-1');
+    expect(JSON.stringify(res.body)).not.toContain('secret-value');
+    expect(mockDb.monitor.create.mock.calls[0][0].data.authSecretId).toBe('auth-secret-1');
+  });
+
+  it('rejects monitor-auth secrets owned by another user or of another kind', async () => {
+    mockDb.secret.findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Unauthorised credential',
+        url: 'https://example.com/health',
+        authSecretId: 'other-users-secret',
+      });
+
+    expect(res.status).toBe(400);
+    expect(mockDb.monitor.create).not.toHaveBeenCalled();
+  });
+
   it('applies default values for optional fields', async () => {
     mockDb.monitor.create.mockImplementation(({ data }) => Promise.resolve({ ...MONITOR_FIXTURE, ...data, id: 'new-id' }));
 

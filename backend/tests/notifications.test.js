@@ -432,11 +432,20 @@ describe('Notification System for Monitoring State Changes', () => {
     });
 
     it('GET /api/v1/notifications returns user-level notification history', async () => {
+      const webhookUrl = 'https://hooks.slack.com/services/private-secret';
+      mockDb.notification.findMany.mockResolvedValue([{
+        ...SAMPLE_NOTIFICATIONS[0],
+        channel: 'WEBHOOK',
+        recipient: webhookUrl,
+      }]);
+
       const res = await request(app)
         .get('/api/v1/notifications?status=DELIVERED')
         .set('Authorization', AUTH_HEADER);
 
       expect(res.status).toBe(200);
+      expect(res.body.data[0].recipient).toBe('[REDACTED]');
+      expect(JSON.stringify(res.body)).not.toContain(webhookUrl);
       expect(mockDb.notification.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({

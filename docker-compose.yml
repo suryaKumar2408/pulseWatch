@@ -56,6 +56,8 @@ services:
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost,http://localhost:5173}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-15m}
+      VAULT_KEYS: ${VAULT_KEYS:?Set VAULT_KEYS in .env}
+      VAULT_CURRENT_KEY_ID: ${VAULT_CURRENT_KEY_ID:?Set VAULT_CURRENT_KEY_ID in .env}
       RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
       RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
       BCRYPT_ROUNDS: ${BCRYPT_ROUNDS:-12}
@@ -86,6 +88,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-pulsewatch}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pulsewatch}?schema=public
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      VAULT_KEYS: ${VAULT_KEYS:?Set VAULT_KEYS in .env}
+      VAULT_CURRENT_KEY_ID: ${VAULT_CURRENT_KEY_ID:?Set VAULT_CURRENT_KEY_ID in .env}
       SCHEDULER_TICK_INTERVAL_MS: ${SCHEDULER_TICK_INTERVAL_MS:-5000}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-50}
     depends_on:
@@ -109,6 +113,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-pulsewatch}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:-pulsewatch}?schema=public
       REDIS_URL: redis://redis:6379/0
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      VAULT_KEYS: ${VAULT_KEYS:?Set VAULT_KEYS in .env}
+      VAULT_CURRENT_KEY_ID: ${VAULT_CURRENT_KEY_ID:?Set VAULT_CURRENT_KEY_ID in .env}
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-50}
     depends_on:
       api:
