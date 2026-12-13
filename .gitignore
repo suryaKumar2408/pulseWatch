@@ -24,6 +24,8 @@ npm-debug.log*
 # Test output
 coverage/
 .nyc_output/
+backups/
+*.dump
 
 # Editor
 .vscode/

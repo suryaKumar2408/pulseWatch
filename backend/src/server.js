@@ -43,11 +43,11 @@ let shuttingDown = false;
 
 /**
  * Graceful shutdown sequence:
- * 1. Stop scheduler to prevent new job dispatches.
- * 2. Close worker to let in-flight jobs finish.
- * 3. Close BullMQ queue.
- * 4. Stop HTTP server and drain active client requests.
- * 5. Close database and Redis connection pools.
+ * 1. Stop accepting HTTP requests.
+ * 2. Stop scheduler to prevent new job dispatches.
+ * 3. Drain active HTTP requests while the worker is still available.
+ * 4. Close worker to let in-flight jobs finish.
+ * 5. Close BullMQ queue and database/Redis pools.
  * 6. Exit cleanly.
  */
 async function shutdown(signal) {
@@ -55,6 +55,23 @@ async function shutdown(signal) {
   shuttingDown = true;
 
   logger.info({ signal }, 'Shutdown signal received, draining connections and background tasks…');
+  let shutdownFailed = !['SIGTERM', 'SIGINT'].includes(signal);
+  const forceExitTimer = setTimeout(() => {
+    logger.error('Forced exit after shutdown timeout');
+    process.exit(1);
+  }, 40_000);
+  forceExitTimer.unref();
+  const httpClosed = new Promise((resolve) => {
+    server.close((error) => {
+      if (error) {
+        shutdownFailed = true;
+        logger.error({ err: error.message }, 'Error closing HTTP server');
+      } else {
+        logger.info('HTTP server closed');
+      }
+      resolve();
+    });
+  });
 
   // 1. Stop scheduler
   if (scheduler) {
@@ -62,47 +79,43 @@ async function shutdown(signal) {
       await scheduler.stop();
       logger.info('Scheduler stopped');
     } catch (err) {
+      shutdownFailed = true;
       logger.error({ err }, 'Error stopping scheduler');
     }
   }
 
-  // 2. Close worker
+  // 3. Finish accepted API requests before stopping job processing.
+  await httpClosed;
+
+  // 4. Close worker
   if (worker) {
     try {
       await worker.close();
       logger.info('Worker closed');
     } catch (err) {
+      shutdownFailed = true;
       logger.error({ err }, 'Error closing worker');
     }
   }
 
-  // 3. Close queue
+  // 5. Close queue
   try {
     await closeHealthCheckQueue();
     logger.info('Health check queue closed');
   } catch (err) {
+    shutdownFailed = true;
     logger.error({ err }, 'Error closing queue');
   }
 
-  // 4. Stop HTTP server
-  server.close(async () => {
-    logger.info('HTTP server closed');
-
-    try {
-      await Promise.allSettled([disconnectDb(), disconnectRedis()]);
-      logger.info('All connections closed — exiting');
-      process.exit(0);
-    } catch (err) {
-      logger.error({ err }, 'Error during database/redis disconnect');
-      process.exit(1);
-    }
-  });
-
-  // Force-exit after 10 seconds if drain takes too long
-  setTimeout(() => {
-    logger.error('Forced exit after shutdown timeout');
-    process.exit(1);
-  }, 10_000).unref();
+  // 6. Close database and Redis connections.
+  const connectionResults = await Promise.allSettled([disconnectDb(), disconnectRedis()]);
+  if (connectionResults.some((result) => result.status === 'rejected')) {
+    shutdownFailed = true;
+    logger.error('Error closing database or Redis connections');
+  }
+  logger.info('Shutdown complete');
+  clearTimeout(forceExitTimer);
+  process.exit(shutdownFailed ? 1 : 0);
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));
@@ -111,12 +124,12 @@ process.on('SIGINT', () => shutdown('SIGINT'));
 // Catch unhandled promise rejections — log and exit so the process manager can restart
 process.on('unhandledRejection', (reason) => {
   logger.error({ reason }, 'Unhandled promise rejection');
-  process.exit(1);
+  shutdown('unhandledRejection');
 });
 
 process.on('uncaughtException', (err) => {
   logger.error({ err }, 'Uncaught exception');
-  process.exit(1);
+  shutdown('uncaughtException');
 });
 
 module.exports = server; // exported for testing
