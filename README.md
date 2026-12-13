@@ -87,9 +87,14 @@ npm run dev              # Vite dev server on :5173 with API proxy to :3000
 cd backend
 npm test                 # Run all tests
 npm run test:coverage    # Run with coverage report
+
+cd ../frontend
+npm test                 # Run frontend tests
+npm run test:coverage    # Run with coverage report
 ```
 
-Tests use mocks — no real database or Redis required.
+Backend tests use mocks — no real database or Redis required. GitHub Actions runs
+lint and tests for both packages on every push and pull request.
 
 ---
 
