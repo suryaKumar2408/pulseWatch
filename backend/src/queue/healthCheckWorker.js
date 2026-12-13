@@ -18,7 +18,6 @@ const { getRedisConnectionOptions } = require('../lib/redis');
 const { getDb } = require('../lib/db');
 const { checkMonitor } = require('../lib/checker');
 const { processCheckResult } = require('../lib/stateManager');
-const { validateUrlSsrf } = require('../lib/ssrf');
 const { dispatchStateChangeNotification } = require('../notifications/notificationService');
 const config = require('../config');
 const logger = require('../lib/logger');
@@ -43,7 +42,6 @@ async function processMonitorCheckJob(job, dependencies = {}) {
   const db           = dependencies.db ?? getDb();
   const checkFn      = dependencies.checkMonitor ?? checkMonitor;
   const stateFn      = dependencies.processCheckResult ?? processCheckResult;
-  const ssrfValidate = dependencies.validateUrlSsrf ?? validateUrlSsrf;
 
   // 1. Fetch fresh monitor configuration
   const monitor = await db.monitor.findUnique({
@@ -62,30 +60,14 @@ async function processMonitorCheckJob(job, dependencies = {}) {
     return { skipped: true, reason: 'MONITOR_DISABLED', monitorId };
   }
 
-  // 2. SSRF check before making any outbound HTTP request
-  const ssrfResult = await ssrfValidate(monitor.url);
-  let checkResult;
+  // safeFetch enforces the destination policy immediately before connecting.
+  const checkResult = await checkFn(monitor);
 
-  if (!ssrfResult.safe) {
-    checkResult = {
-      success:        false,
-      statusCode:     null,
-      responseTimeMs: null,
-      errorCode:      'SSRF_BLOCKED',
-      errorMessage:   `Target URL blocked by SSRF policy: ${ssrfResult.reason}`,
-      checkedAt:      new Date(),
-    };
-  } else {
-    // 3. Execute HTTP health check against target
-    // Note: checkMonitor never throws — it returns structured success or failure
-    checkResult = await checkFn(monitor);
-  }
-
-  // 4. Update monitor state and persist check result in PostgreSQL
+  // 3. Update monitor state and persist check result in PostgreSQL
   // Note: Database errors will throw here and trigger BullMQ job retry
   const stateOutcome = await stateFn(monitor.id, checkResult, { db });
 
-  // 5. Trigger notification on state transition (outage or recovery)
+  // 4. Trigger notification on state transition (outage or recovery)
   let notificationOutcome = null;
   if (stateOutcome.hasTransition) {
     const notifyFn = dependencies.dispatchStateChangeNotification ?? dispatchStateChangeNotification;

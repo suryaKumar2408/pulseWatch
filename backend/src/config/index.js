@@ -32,6 +32,14 @@ function isStrongJwtSecret(value) {
     && !/CHANGE_ME/i.test(value);
 }
 
+function isValidPortAllowlist(value) {
+  if (!value.trim()) return true;
+  return value.split(',').every((part) => {
+    const port = Number(part.trim());
+    return /^\d+$/.test(part.trim()) && Number.isInteger(port) && port > 0 && port <= 65535;
+  });
+}
+
 const envSchema = z.object({
   // ── Server ─────────────────────────────────────────────────────────────────
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -39,6 +47,10 @@ const envSchema = z.object({
   LOG_LEVEL: z
     .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
     .default('info'),
+  SAFE_FETCH_ALLOWED_PORTS: z
+    .string()
+    .default('')
+    .refine(isValidPortAllowlist, 'SAFE_FETCH_ALLOWED_PORTS must contain comma-separated ports from 1 to 65535'),
 
   // ── Database ───────────────────────────────────────────────────────────────
   DATABASE_URL: z.string().url(),

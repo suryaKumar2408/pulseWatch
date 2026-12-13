@@ -2,7 +2,7 @@
 
 const BaseNotificationProvider = require('./baseProvider');
 const logger = require('../../lib/logger');
-const { validateUrlSsrf } = require('../../lib/ssrf');
+const { safeFetch } = require('../../net/safeFetch');
 
 /**
  * Webhook Notification Provider
@@ -11,34 +11,24 @@ const { validateUrlSsrf } = require('../../lib/ssrf');
 class WebhookProvider extends BaseNotificationProvider {
   constructor(options = {}) {
     super('WEBHOOK');
-    this.fetchFn = options.fetch ?? globalThis.fetch;
+    this.safeFetch = options.safeFetch ?? safeFetch;
+    this.request = options.fetch;
+    this.resolve = options.resolve;
     this.timeoutMs = options.timeoutMs ?? 5000;
-    this.skipSsrf = options.skipSsrf ?? false;
   }
 
   async send(payload) {
     const { recipient: webhookUrl, subject, body, metadata } = payload;
 
-    if (!webhookUrl || !webhookUrl.startsWith('http')) {
-      throw new Error(`Invalid webhook URL: "${webhookUrl}"`);
+    if (!webhookUrl || typeof webhookUrl !== 'string') {
+      throw new Error('Invalid webhook URL');
     }
-
-    if (!this.skipSsrf) {
-      const ssrfCheck = await validateUrlSsrf(webhookUrl);
-      if (!ssrfCheck.safe) {
-        throw new Error(`Webhook URL rejected by SSRF policy: ${ssrfCheck.reason}`);
-      }
-    }
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
 
     try {
-      const response = await this.fetchFn(webhookUrl, {
+      const response = await this.safeFetch(webhookUrl, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'User-Agent': 'PulseWatch-Webhook/1.0',
         },
         body: JSON.stringify({
           event: metadata?.event,
@@ -47,21 +37,25 @@ class WebhookProvider extends BaseNotificationProvider {
           metadata,
           timestamp: new Date().toISOString(),
         }),
-        signal: controller.signal,
+        timeoutMs: this.timeoutMs,
+        _request: this.request,
+        resolve: this.resolve,
       });
 
       if (!response.ok) {
         throw new Error(`Webhook endpoint returned HTTP ${response.status}`);
       }
 
-      logger.info({ webhookUrl, status: response.status }, 'Webhook notification delivered');
+      logger.info({ status: response.status }, 'Webhook notification delivered');
 
       return {
         success: true,
         response: { status: response.status },
       };
-    } finally {
-      clearTimeout(timeout);
+    } catch (error) {
+      if (['BLOCKED_ADDRESS', 'BLOCKED_PORT'].includes(error.code)) throw new Error('Webhook URL rejected by SSRF policy');
+      if (error.code === 'INVALID_URL') throw new Error('Invalid webhook URL');
+      throw error;
     }
   }
 }

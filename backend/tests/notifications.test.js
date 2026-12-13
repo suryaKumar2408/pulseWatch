@@ -311,7 +311,10 @@ describe('Notification System for Monitoring State Changes', () => {
   describe('Extensible Providers and Registry', () => {
     it('delivers notifications via WebhookProvider', async () => {
       const mockFetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
-      const webhookProvider = new WebhookProvider({ fetch: mockFetch });
+      const webhookProvider = new WebhookProvider({
+        fetch: mockFetch,
+        resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+      });
 
       const result = await webhookProvider.send({
         recipient: 'https://hooks.slack.com/services/test',
@@ -321,10 +324,8 @@ describe('Notification System for Monitoring State Changes', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(mockFetch).toHaveBeenCalledWith(
-        'https://hooks.slack.com/services/test',
-        expect.objectContaining({ method: 'POST' }),
-      );
+      expect(mockFetch.mock.calls[0][0]).toBe('https://hooks.slack.com/services/test');
+      expect(mockFetch.mock.calls[0][1]).toEqual(expect.objectContaining({ method: 'POST' }));
     });
 
     it('rejects invalid webhook URLs in WebhookProvider', async () => {

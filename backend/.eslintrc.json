@@ -10,5 +10,25 @@
   },
   "rules": {
     "no-unused-vars": "warn"
-  }
+  },
+  "overrides": [
+    {
+      "files": ["src/**/*.js"],
+      "rules": {
+        "no-restricted-globals": ["error", "fetch", "axios"],
+        "no-restricted-modules": ["error", "http", "https", "node:http", "node:https", "axios", "node-fetch", "undici"],
+        "no-restricted-properties": [
+          "error",
+          { "object": "globalThis", "property": "fetch" },
+          { "object": "window", "property": "fetch" }
+        ]
+      }
+    },
+    {
+      "files": ["src/net/safeFetch.js"],
+      "rules": {
+        "no-restricted-modules": "off"
+      }
+    }
+  ]
 }
