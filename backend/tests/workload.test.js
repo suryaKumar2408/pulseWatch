@@ -103,7 +103,7 @@ describe('Stage 13: High-Concurrency Workload & Reliability Tests', () => {
       }
 
       expect(mockCheckMonitor).toHaveBeenCalledTimes(TOTAL_MONITORS);
-      expect(mockValidateSsrf).toHaveBeenCalledTimes(TOTAL_MONITORS);
+      expect(mockValidateSsrf).not.toHaveBeenCalled();
     });
   });
 

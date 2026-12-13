@@ -13,13 +13,13 @@
  *  - Timing covers the full request lifecycle (DNS + connect + headers + body drain).
  *  - Error codes are normalised so the worker can make decisions without
  *    parsing raw error messages.
- *  - The fetch function is injectable (via options._fetch) so tests can use
- *    a controlled HTTP server without mocking globals.
+ *  - All outbound requests go through safeFetch, which resolves and pins
+ *    destinations before connecting and validates every redirect.
  */
 
 const { performance } = require('perf_hooks');
 const logger = require('./logger');
-const { validateUrlSsrf } = require('./ssrf');
+const { safeFetch, SafeFetchError } = require('../net/safeFetch');
 
 // ── Error code constants ───────────────────────────────────────────────────────
 
@@ -117,6 +117,28 @@ function classifyError(err) {
     };
   }
 
+  if (err instanceof SafeFetchError || err.name === 'SafeFetchError') {
+    if (err.code === 'TIMEOUT') {
+      return { errorCode: ErrorCodes.TIMEOUT, errorMessage: 'Request timed out before a response was received' };
+    }
+    if (err.code === 'DNS_FAILURE') {
+      return { errorCode: ErrorCodes.DNS_ERROR, errorMessage: 'DNS resolution failed' };
+    }
+    if (err.code === 'TLS_ERROR') {
+      return { errorCode: ErrorCodes.TLS_ERROR, errorMessage: 'TLS/SSL connection failed' };
+    }
+    if (err.code === 'CONNECTION_ERROR') {
+      return { errorCode: ErrorCodes.CONNECTION_ERROR, errorMessage: 'Connection to target failed' };
+    }
+    if (['BLOCKED_ADDRESS', 'BLOCKED_PORT', 'INVALID_URL'].includes(err.code)) {
+      return { errorCode: ErrorCodes.SSRF_BLOCKED, errorMessage: 'Target URL blocked by security policy' };
+    }
+    if (err.code === 'TOO_MANY_REDIRECTS') {
+      return { errorCode: ErrorCodes.HTTP_ERROR, errorMessage: 'Maximum redirect limit (3) exceeded' };
+    }
+    return { errorCode: ErrorCodes.UNKNOWN_ERROR, errorMessage: 'Request failed' };
+  }
+
   // ── AbortController signal fired / timeout errors ──────────────────────────
   if (
     err.name === 'AbortError' ||
@@ -176,7 +198,7 @@ function classifyError(err) {
 // ── Headers ───────────────────────────────────────────────────────────────────
 
 const MONITOR_HEADERS = Object.freeze({
-  'User-Agent': 'PulseWatch/1.0 (uptime-monitor)',
+  'User-Agent': 'PulseWatch/1.0',
   Accept:       '*/*',
 });
 
@@ -204,7 +226,8 @@ const MONITOR_HEADERS = Object.freeze({
  * @param {number}   [monitor.timeoutSeconds] Per-request timeout (seconds) defaults to 30
  * @param {number[]} [monitor.expectedCodes] HTTP status codes considered successful defaults to [200]
  * @param {object}   [options]
- * @param {Function} [options._fetch]        Override fetch (for integration tests)
+ * @param {Function} [options._safeFetch]    Override safeFetch for integration tests
+ * @param {object}   [options._safeFetchOptions] Injectable safeFetch dependencies for tests
  * @returns {Promise<CheckResult>}
  */
 async function checkMonitor(monitor, options = {}) {
@@ -237,96 +260,16 @@ async function checkMonitor(monitor, options = {}) {
     ? monitor.expectedCodes
     : [200];
 
-  // Allow test injection; production code always uses the global fetch
-  const fetchFn = options._fetch ?? globalThis.fetch;
-  const ssrfValidate = options._validateSsrf ?? validateUrlSsrf;
-  const shouldValidateSsrf = options.validateSsrf ?? (process.env.NODE_ENV !== 'test' || Boolean(options._validateSsrf));
-  const skipSsrf = options.skipSsrfValidation === true || !shouldValidateSsrf;
-
-  const controller = new AbortController();
-  const timeoutMs  = Math.max(1, timeoutSeconds * 1000);
-
-  const timeoutHandle = setTimeout(() => {
-    controller.abort();
-  }, timeoutMs);
-
-  // If validateInitialSsrf is true, validate initial URL before sending
-  if (options.validateInitialSsrf && !skipSsrf) {
-    const initialCheck = await ssrfValidate(url);
-    if (!initialCheck.safe) {
-      clearTimeout(timeoutHandle);
-      return {
-        success: false,
-        statusCode: null,
-        responseTimeMs: null,
-        errorCode: ErrorCodes.SSRF_BLOCKED,
-        errorMessage: `Target URL blocked by SSRF policy: ${initialCheck.reason}`,
-      };
-    }
-  }
-
-  let currentUrl = url;
-  let redirectCount = 0;
-  const maxRedirects = 5;
-  let finalResponse = null;
-
   try {
-    while (redirectCount <= maxRedirects) {
-      // Validate redirect destination against SSRF policy
-      if (redirectCount > 0 && !skipSsrf) {
-        const redirectCheck = await ssrfValidate(currentUrl);
-        if (!redirectCheck.safe) {
-          return {
-            success: false,
-            statusCode: null,
-            responseTimeMs: null,
-            errorCode: ErrorCodes.SSRF_BLOCKED,
-            errorMessage: `Redirect destination blocked by SSRF policy: ${redirectCheck.reason}`,
-          };
-        }
-      }
-
-      const currentMethod = redirectCount === 0 ? method : (finalResponse?.status === 303 ? 'GET' : method);
-
-      const response = await fetchFn(currentUrl, {
-        method: currentMethod,
-        signal: controller.signal,
-        redirect: 'manual',
-        headers: MONITOR_HEADERS,
-      });
-
-      finalResponse = response;
-
-      // Drain/discard response body
-      if (response.body && !response.body.locked) {
-        try {
-          await response.body.cancel();
-        } catch {
-          // Safe to ignore body cancellation failure
-        }
-      }
-
-      // Check if response is a redirect to follow
-      const isRedirect = [301, 302, 303, 307, 308].includes(response.status);
-      const location = response.headers?.get?.('location') || response.headers?.location;
-
-      if (isRedirect && location && !expectedCodes.includes(response.status)) {
-        redirectCount++;
-        if (redirectCount > maxRedirects) {
-          return {
-            success: false,
-            statusCode: response.status,
-            responseTimeMs: Math.round(performance.now() - startTime),
-            errorCode: ErrorCodes.HTTP_ERROR,
-            errorMessage: `Maximum redirect limit (${maxRedirects}) exceeded`,
-          };
-        }
-        currentUrl = new URL(location, currentUrl).toString();
-        continue;
-      }
-
-      break;
-    }
+    const fetchImpl = options._safeFetch ?? safeFetch;
+    const finalResponse = await fetchImpl(url, {
+      method,
+      timeoutMs: Math.max(1, timeoutSeconds * 1000),
+      maxResponseBytes: options.maxResponseBytes,
+      headers: MONITOR_HEADERS,
+      signal: options.signal,
+      ...(options._safeFetchOptions || {}),
+    });
 
     const responseTimeMs = Math.round(performance.now() - startTime);
     const statusCode     = finalResponse.status;
@@ -346,7 +289,7 @@ async function checkMonitor(monitor, options = {}) {
     const { errorCode, errorMessage } = classifyError(err);
 
     logger.debug(
-      { url, method, errorCode, errorMessage, responseTimeMs },
+      { method, errorCode, errorMessage, responseTimeMs },
       'Monitor check failed',
     );
 
@@ -360,8 +303,6 @@ async function checkMonitor(monitor, options = {}) {
       errorCode,
       errorMessage,
     };
-  } finally {
-    clearTimeout(timeoutHandle);
   }
 }
 

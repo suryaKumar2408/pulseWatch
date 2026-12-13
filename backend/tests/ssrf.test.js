@@ -374,20 +374,16 @@ describe('Redirect SSRF Protection in checkMonitor', () => {
         expectedCodes: [200],
       },
       {
-        _fetch: mockFetch,
-        // The initial target is simulated as safe public domain
-        _validateSsrf: async (target) => {
-          if (target.includes('169.254.169.254') || target.includes('127.0.0.1')) {
-            return { safe: false, reason: 'Restricted address' };
-          }
-          return { safe: true };
+        _safeFetchOptions: {
+          _request: mockFetch,
+          resolve: async () => [{ address: '93.184.216.34', family: 4 }],
         },
       }
     );
 
     expect(result.success).toBe(false);
     expect(result.errorCode).toBe(ErrorCodes.SSRF_BLOCKED);
-    expect(result.errorMessage).toMatch(/redirect destination blocked/i);
+    expect(result.errorMessage).toMatch(/blocked by security policy/i);
     // Verified that fetch was NOT called for the second (internal) hop
     expect(callCount).toBe(1);
   });
@@ -408,12 +404,9 @@ describe('Redirect SSRF Protection in checkMonitor', () => {
     const result = await checkMonitor(
       { url: 'https://api.example.com/check' },
       {
-        _fetch: mockFetch,
-        _validateSsrf: async (target) => {
-          if (target.includes('127.0.0.1')) {
-            return { safe: false, reason: 'Loopback IP is blocked' };
-          }
-          return { safe: true };
+        _safeFetchOptions: {
+          _request: mockFetch,
+          resolve: async () => [{ address: '93.184.216.34', family: 4 }],
         },
       }
     );
@@ -439,8 +432,10 @@ describe('Redirect SSRF Protection in checkMonitor', () => {
     const result = await checkMonitor(
       { url: 'https://public.example.com/loop-0' },
       {
-        _fetch: mockFetch,
-        _validateSsrf: async () => ({ safe: true }),
+        _safeFetchOptions: {
+          _request: mockFetch,
+          resolve: async () => [{ address: '93.184.216.34', family: 4 }],
+        },
       }
     );
 

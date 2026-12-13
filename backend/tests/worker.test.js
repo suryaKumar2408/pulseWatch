@@ -72,7 +72,7 @@ describe('Background Health Check Processing & Worker', () => {
       });
 
       expect(mockDb.monitor.findUnique).toHaveBeenCalledWith({ where: { id: MONITOR_ID } });
-      expect(mockValidateUrlSsrf).toHaveBeenCalledWith('https://example.com');
+      expect(mockValidateUrlSsrf).not.toHaveBeenCalled();
       expect(mockCheckMonitor).toHaveBeenCalledWith(ACTIVE_MONITOR);
       expect(mockProcessCheckResult).toHaveBeenCalledWith(
         MONITOR_ID,
@@ -246,9 +246,15 @@ describe('Background Health Check Processing & Worker', () => {
       expect(mockProcessCheckResult).not.toHaveBeenCalled();
     });
 
-    it('handles SSRF-blocked target URL safely by reporting SSRF_BLOCKED without making HTTP request', async () => {
+    it('persists SSRF-blocked results returned by the safe checker', async () => {
       mockDb.monitor.findUnique.mockResolvedValue(ACTIVE_MONITOR);
-      mockValidateUrlSsrf.mockResolvedValue({ safe: false, reason: 'Target resolved to private IP 192.168.1.1' });
+      mockCheckMonitor.mockResolvedValue({
+        success: false,
+        statusCode: null,
+        responseTimeMs: null,
+        errorCode: 'SSRF_BLOCKED',
+        errorMessage: 'Target URL blocked by security policy',
+      });
 
       mockProcessCheckResult.mockResolvedValue({
         monitor: ACTIVE_MONITOR,
@@ -264,16 +270,14 @@ describe('Background Health Check Processing & Worker', () => {
         validateUrlSsrf: mockValidateUrlSsrf,
       });
 
-      // Never make the outbound HTTP check to blocked address
-      expect(mockCheckMonitor).not.toHaveBeenCalled();
+      expect(mockCheckMonitor).toHaveBeenCalledWith(ACTIVE_MONITOR);
 
-      // Recorded as an SSRF_BLOCKED failure in state manager
       expect(mockProcessCheckResult).toHaveBeenCalledWith(
         MONITOR_ID,
         expect.objectContaining({
           success: false,
           errorCode: 'SSRF_BLOCKED',
-          errorMessage: expect.stringContaining('192.168.1.1'),
+          errorMessage: 'Target URL blocked by security policy',
         }),
         expect.any(Object),
       );

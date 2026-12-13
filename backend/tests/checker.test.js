@@ -1,7 +1,34 @@
 'use strict';
 
 const http = require('http');
-const { checkMonitor, classifyError, ErrorCodes } = require('../src/lib/checker');
+const checker = require('../src/lib/checker');
+const { classifyError, ErrorCodes } = checker;
+
+async function testFetch(url, options = {}) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs);
+  try {
+    const fetchImpl = options._testFetch || globalThis.fetch;
+    return await fetchImpl(url, {
+      method: options.method,
+      headers: options.headers,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function checkMonitor(monitor, options = {}) {
+  const { _fetch, ...checkOptions } = options;
+  return checker.checkMonitor(monitor, {
+    ...checkOptions,
+    _safeFetch: (url, requestOptions) => testFetch(url, {
+      ...requestOptions,
+      _testFetch: _fetch,
+    }),
+  });
+}
 
 // ── Real HTTP server test harness ─────────────────────────────────────────────
 
@@ -83,7 +110,7 @@ describe('HTTP Health-Check Engine', () => {
         expectedCodes: [200],
       });
 
-      expect(receivedHeaders['user-agent']).toBe('PulseWatch/1.0 (uptime-monitor)');
+      expect(receivedHeaders['user-agent']).toBe('PulseWatch/1.0');
       expect(receivedHeaders['accept']).toBe('*/*');
     });
 
