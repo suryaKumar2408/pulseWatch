@@ -17,26 +17,80 @@ datasource db {
 model User {
   id        String   @id @default(cuid())
   email     String   @unique
-  password  String   // bcrypt hash — never returned in API responses
+  password  String // bcrypt hash — never returned in API responses
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  monitors      Monitor[]
-  incidents     Incident[]
-  notifications Notification[]
-  secrets       Secret[]
+  monitors             Monitor[]
+  incidents            Incident[]
+  notifications        Notification[]
+  secrets              Secret[]
   notificationChannels NotificationChannelEndpoint[]
+  memberships          Membership[]
+  sentInvitations      WorkspaceInvitation[]         @relation("WorkspaceInvitationSender")
 
   @@index([email])
+}
+
+enum WorkspaceRole {
+  OWNER
+  MEMBER
+}
+
+model Workspace {
+  id         String   @id @default(cuid())
+  name       String
+  isPersonal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  memberships          Membership[]
+  invitations          WorkspaceInvitation[]
+  monitors             Monitor[]
+  secrets              Secret[]
+  checkResults         CheckResult[]
+  incidents            Incident[]
+  notifications        Notification[]
+  notificationChannels NotificationChannelEndpoint[]
+}
+
+model Membership {
+  workspaceId String
+  userId      String
+  role        WorkspaceRole @default(MEMBER)
+  createdAt   DateTime      @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, userId])
+  @@index([userId])
+}
+
+model WorkspaceInvitation {
+  id          String    @id @default(cuid())
+  workspaceId String
+  invitedById String
+  email       String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invitedBy User      @relation("WorkspaceInvitationSender", fields: [invitedById], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, email])
+  @@index([expiresAt])
 }
 
 // ─── Monitors ────────────────────────────────────────────────────────────────
 
 enum MonitorStatus {
   UNKNOWN // Not yet checked
-  UP      // Last check succeeded
+  UP // Last check succeeded
   DEGRADED // Only latency rules failed
-  DOWN    // At least 3 consecutive failures
+  DOWN // At least 3 consecutive failures
 }
 
 enum SecretKind {
@@ -49,70 +103,76 @@ enum SecretKind {
 }
 
 model Monitor {
-  id                   String        @id @default(cuid())
-  userId               String
-  name                 String
-  url                  String
-  method               String        @default("GET")
-  intervalSeconds      Int           @default(60)    // polling interval
-  timeoutSeconds       Int           @default(10)    // per-request timeout
-  expectedCodes        Int[]         @default([200]) // acceptable HTTP status codes
-  rules                Json          @default("[]")
-  enabled              Boolean       @default(true)
-  authSecretId         String?       @unique
-  headerSecretId       String?       @unique
+  id                             String   @id @default(cuid())
+  workspaceId                    String
+  userId                         String
+  name                           String
+  url                            String
+  method                         String   @default("GET")
+  intervalSeconds                Int      @default(60) // polling interval
+  timeoutSeconds                 Int      @default(10) // per-request timeout
+  expectedCodes                  Int[]    @default([200]) // acceptable HTTP status codes
+  rules                          Json     @default("[]")
+  enabled                        Boolean  @default(true)
+  authSecretId                   String?  @unique
+  headerSecretId                 String?  @unique
   notificationChannelIds         String[] @default([])
-  notificationChannelsConfigured Boolean @default(false)
+  notificationChannelsConfigured Boolean  @default(false)
 
   // ── Health state ───────────────────────────────────────────────────────────
   // Managed exclusively by the monitoring worker — not settable via API.
   status                    MonitorStatus @default(UNKNOWN)
-  consecutiveFailures       Int           @default(0)     // reset to 0 on success
-  consecutiveSuccesses      Int           @default(0)     // reset to 0 on failure
+  consecutiveFailures       Int           @default(0) // reset to 0 on success
+  consecutiveSuccesses      Int           @default(0) // reset to 0 on failure
   consecutiveDegradedChecks Int           @default(0)
   degradedAlerted           Boolean       @default(false)
   lastCheckedAt             DateTime?
-  lastResponseTimeMs        Int?                          // null until first check
+  lastResponseTimeMs        Int? // null until first check
   certificateCheckedAt      DateTime?
   certificateInfo           Json?
   certificateAlertState     Json?
 
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user                 User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  authSecret           Secret?       @relation("MonitorAuthSecret", fields: [authSecretId], references: [id], onDelete: SetNull)
-  headerSecret         Secret?       @relation("MonitorHeaderSecret", fields: [headerSecretId], references: [id], onDelete: SetNull)
+  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  authSecret   Secret?   @relation("MonitorAuthSecret", fields: [authSecretId], references: [id], onDelete: SetNull)
+  headerSecret Secret?   @relation("MonitorHeaderSecret", fields: [headerSecretId], references: [id], onDelete: SetNull)
 
-  checkResults         CheckResult[]
-  incidents            Incident[]
-  notifications        Notification[]
+  checkResults  CheckResult[]
+  incidents     Incident[]
+  notifications Notification[]
 
   @@index([userId])
+  @@index([workspaceId])
   @@index([enabled])
   @@index([status])
-  @@index([userId, enabled])    // composite for worker queries
+  @@index([userId, enabled]) // composite for worker queries
 }
 
 model Secret {
-  id         String     @id @default(cuid())
-  userId     String
-  name       String
-  kind       SecretKind
-  ciphertext String     @db.Text
-  iv         String
-  authTag    String
-  keyId      String
-  createdAt  DateTime   @default(now())
-  updatedAt  DateTime   @updatedAt
+  id          String     @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  kind        SecretKind
+  ciphertext  String     @db.Text
+  iv          String
+  authTag     String
+  keyId       String
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
 
-  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  monitorAuthFor   Monitor? @relation("MonitorAuthSecret")
-  monitorHeaderFor Monitor? @relation("MonitorHeaderSecret")
-  notificationTargetFor NotificationChannelEndpoint[] @relation("NotificationTargetSecret")
+  workspace              Workspace                     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                   User                          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  monitorAuthFor         Monitor?                      @relation("MonitorAuthSecret")
+  monitorHeaderFor       Monitor?                      @relation("MonitorHeaderSecret")
+  notificationTargetFor  NotificationChannelEndpoint[] @relation("NotificationTargetSecret")
   notificationSigningFor NotificationChannelEndpoint[] @relation("NotificationSigningSecret")
 
-  @@unique([userId, name])
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
   @@index([userId, kind])
   @@index([keyId])
 }
@@ -121,26 +181,29 @@ model Secret {
 // One row per monitoring check. Used for history, stats, and charts.
 
 model CheckResult {
-  id             String   @id @default(cuid())
-  monitorId      String
-  userId         String   // denormalized for efficient per-user queries
+  id          String @id @default(cuid())
+  workspaceId String
+  monitorId   String
+  userId      String // denormalized for efficient per-user queries
 
   // ── Outcome ────────────────────────────────────────────────────────────────
   success         Boolean
-  statusCode      Int?     // null on network-level failures (timeout, DNS error)
-  responseTimeMs  Int?     // null on failures where no response was received
-  errorCode       String?  // normalized error code: TIMEOUT, DNS_ERROR, etc.
-  errorMessage    String?  // populated on failure; null on success
+  statusCode      Int? // null on network-level failures (timeout, DNS error)
+  responseTimeMs  Int? // null on failures where no response was received
+  errorCode       String? // normalized error code: TIMEOUT, DNS_ERROR, etc.
+  errorMessage    String? // populated on failure; null on success
   responseSnippet String? @db.Text
 
-  checkedAt      DateTime @default(now())
+  checkedAt DateTime @default(now())
 
-  monitor        Monitor  @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitor   Monitor   @relation(fields: [monitorId], references: [id], onDelete: Cascade)
 
   @@index([monitorId])
-  @@index([monitorId, checkedAt])            // for history queries ordered by time
-  @@index([monitorId, success, checkedAt])   // for filtered history queries
-  @@index([userId, checkedAt])               // for cross-monitor analytics
+  @@index([workspaceId])
+  @@index([monitorId, checkedAt]) // for history queries ordered by time
+  @@index([monitorId, success, checkedAt]) // for filtered history queries
+  @@index([userId, checkedAt]) // for cross-monitor analytics
 }
 
 // ─── Incidents ────────────────────────────────────────────────────────────────
@@ -153,28 +216,31 @@ enum IncidentStatus {
 }
 
 model Incident {
-  id              String         @id @default(cuid())
-  monitorId       String
-  userId          String         // denormalized for efficient per-user queries
+  id          String @id @default(cuid())
+  workspaceId String
+  monitorId   String
+  userId      String // denormalized for efficient per-user queries
 
-  status          IncidentStatus @default(OPEN)
-  cause           String?        // error message or description of failure
-  errorCode       String?        // machine-readable error code: TIMEOUT, HTTP_ERROR, etc.
-  statusCode      Int?           // HTTP status code if available (e.g. 500, 502)
-  responseBodyEmpty Boolean      @default(false)
+  status            IncidentStatus @default(OPEN)
+  cause             String? // error message or description of failure
+  errorCode         String? // machine-readable error code: TIMEOUT, HTTP_ERROR, etc.
+  statusCode        Int? // HTTP status code if available (e.g. 500, 502)
+  responseBodyEmpty Boolean        @default(false)
 
-  startedAt       DateTime       @default(now())
-  resolvedAt      DateTime?      // null while outage is ongoing
-  durationSeconds Int?           // null while ongoing, computed in seconds upon resolution
+  startedAt       DateTime  @default(now())
+  resolvedAt      DateTime? // null while outage is ongoing
+  durationSeconds Int? // null while ongoing, computed in seconds upon resolution
 
-  createdAt       DateTime       @default(now())
-  updatedAt       DateTime       @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  monitor         Monitor        @relation(fields: [monitorId], references: [id], onDelete: Cascade)
-  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  notifications   Notification[]
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitor       Monitor        @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  notifications Notification[]
 
   @@index([monitorId])
+  @@index([workspaceId])
   @@index([userId])
   @@index([status])
   @@index([monitorId, status])
@@ -207,6 +273,7 @@ enum NotificationChannel {
 
 model NotificationChannelEndpoint {
   id              String              @id @default(cuid())
+  workspaceId     String
   userId          String
   name            String
   channel         NotificationChannel
@@ -216,42 +283,47 @@ model NotificationChannelEndpoint {
   createdAt       DateTime            @default(now())
   updatedAt       DateTime            @updatedAt
 
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   targetSecret  Secret?        @relation("NotificationTargetSecret", fields: [targetSecretId], references: [id], onDelete: SetNull)
   signingSecret Secret?        @relation("NotificationSigningSecret", fields: [signingSecretId], references: [id], onDelete: SetNull)
   notifications Notification[]
 
-  @@unique([userId, name])
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
   @@index([userId, channel])
 }
 
 model Notification {
-  id                String              @id @default(cuid())
+  id                String  @id @default(cuid())
+  workspaceId       String
   userId            String
   monitorId         String
   incidentId        String?
   channelEndpointId String?
 
-  event           NotificationEvent
-  channel         NotificationChannel @default(EMAIL)
-  recipient       String              // safe delivery label; channel secrets are never persisted here
-  subject         String?
-  body            String?
+  event     NotificationEvent
+  channel   NotificationChannel @default(EMAIL)
+  recipient String // safe delivery label; channel secrets are never persisted here
+  subject   String?
+  body      String?
 
-  status          NotificationStatus  @default(PENDING)
-  error           String?             // failure detail if delivery fails
-  attempts        Int                 @default(0)
-  sentAt          DateTime?
+  status   NotificationStatus @default(PENDING)
+  error    String? // failure detail if delivery fails
+  attempts Int                @default(0)
+  sentAt   DateTime?
 
-  createdAt       DateTime            @default(now())
-  updatedAt       DateTime            @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
-  monitor         Monitor             @relation(fields: [monitorId], references: [id], onDelete: Cascade)
-  incident        Incident?           @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  workspace       Workspace                    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user            User                         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  monitor         Monitor                      @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  incident        Incident?                    @relation(fields: [incidentId], references: [id], onDelete: SetNull)
   channelEndpoint NotificationChannelEndpoint? @relation(fields: [channelEndpointId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([workspaceId])
   @@index([monitorId])
   @@index([incidentId])
   @@index([channelEndpointId])

@@ -55,6 +55,7 @@ const AUTH_HEADER = `Bearer ${makeToken()}`;
 
 const MONITOR_FIXTURE = {
   id:                   MONITOR_ID,
+  workspaceId:          'personal_user-notif-001',
   userId:               USER_ID,
   name:                 'Payment Gateway',
   url:                  'https://payments.example.com/health',
@@ -73,6 +74,7 @@ const MONITOR_FIXTURE = {
 const SAMPLE_NOTIFICATIONS = [
   {
     id:         'notif-001',
+    workspaceId: 'personal_user-notif-001',
     userId:     USER_ID,
     monitorId:  MONITOR_ID,
     incidentId: 'inc-001',
@@ -89,6 +91,7 @@ const SAMPLE_NOTIFICATIONS = [
   },
   {
     id:         'notif-002',
+    workspaceId: 'personal_user-notif-001',
     userId:     USER_ID,
     monitorId:  MONITOR_ID,
     incidentId: 'inc-001',
@@ -151,7 +154,7 @@ describe('Notification System for Monitoring State Changes', () => {
       expect(result.delivered).toBe(true);
       expect(mockDb.notification.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
-          userId: USER_ID,
+          workspaceId: 'personal_user-notif-001',
           monitorId: MONITOR_ID,
           event: NotificationEvents.MONITOR_DOWN,
           recipient: 'ops@example.com',
@@ -576,7 +579,7 @@ describe('Notification System for Monitoring State Changes', () => {
       expect(mockDb.notification.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            userId: USER_ID,
+            workspaceId: 'personal_user-notif-001',
             status: 'DELIVERED',
           }),
         }),
@@ -653,6 +656,7 @@ describe('Notification System for Monitoring State Changes', () => {
     it('POST /api/v1/notifications/:id/retry triggers notification retry', async () => {
       const failedNotif = {
         ...SAMPLE_NOTIFICATIONS[1],
+        workspaceId: 'personal_user-notif-001',
         userId: USER_ID,
       };
 
@@ -672,6 +676,7 @@ describe('Notification System for Monitoring State Changes', () => {
     it('returns 400 when attempting to retry an already DELIVERED notification', async () => {
       const deliveredNotif = {
         ...SAMPLE_NOTIFICATIONS[0], // status is DELIVERED
+        workspaceId: 'personal_user-notif-001',
         userId: USER_ID,
       };
 
@@ -688,6 +693,7 @@ describe('Notification System for Monitoring State Changes', () => {
     it('returns 404 when attempting to retry a notification owned by another user', async () => {
       const notifOtherUser = {
         ...SAMPLE_NOTIFICATIONS[0],
+        workspaceId: 'personal_user-notif-002',
         userId: OTHER_USER,
       };
 

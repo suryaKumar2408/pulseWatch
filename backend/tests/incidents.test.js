@@ -40,6 +40,7 @@ const AUTH_HEADER = `Bearer ${makeToken()}`;
 
 const MONITOR_FIXTURE = {
   id:                   MONITOR_ID,
+  workspaceId:          'personal_user-inc-001',
   userId:               USER_ID,
   name:                 'Checkout API',
   url:                  'https://api.example.com/checkout',
@@ -60,6 +61,7 @@ const MONITOR_FIXTURE = {
 const SAMPLE_INCIDENTS = [
   {
     id:              'inc-001',
+    workspaceId:     'personal_user-inc-001',
     monitorId:       MONITOR_ID,
     userId:          USER_ID,
     status:          'RESOLVED',
@@ -74,6 +76,7 @@ const SAMPLE_INCIDENTS = [
   },
   {
     id:              'inc-002',
+    workspaceId:     'personal_user-inc-001',
     monitorId:       MONITOR_ID,
     userId:          USER_ID,
     status:          'OPEN',
@@ -143,7 +146,7 @@ describe('Incident Management', () => {
       expect(mockDb.incident.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           monitorId: MONITOR_ID,
-          userId: USER_ID,
+          workspaceId: 'personal_user-inc-001',
           status: 'OPEN',
           startedAt: checkTime,
           cause: 'Received HTTP 503; expected one of [200]',
@@ -226,7 +229,7 @@ describe('Incident Management', () => {
       const openIncident = {
         id: 'inc-active',
         monitorId: MONITOR_ID,
-        userId: USER_ID,
+        workspaceId: 'personal_user-inc-001',
         status: 'OPEN',
         startedAt: new Date('2026-03-01T12:00:00Z'), // Started 5 minutes ago
       };
@@ -433,7 +436,7 @@ describe('Incident Management', () => {
       expect(mockDb.incident.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            userId: USER_ID,
+            workspaceId: 'personal_user-inc-001',
           }),
         }),
       );
@@ -447,7 +450,7 @@ describe('Incident Management', () => {
       expect(mockDb.incident.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
-            userId: USER_ID,
+            workspaceId: 'personal_user-inc-001',
             status: 'OPEN',
             monitorId: MONITOR_ID,
           }),

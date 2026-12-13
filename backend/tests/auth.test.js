@@ -69,6 +69,16 @@ describe('POST /api/v1/auth/register', () => {
     expect(res.body.data.token).toBeDefined();
     expect(typeof res.body.data.token).toBe('string');
     expect(res.body.data.user.email).toBe('new@example.com');
+    expect(mockDb.workspace.create).toHaveBeenCalledWith({
+      data: { name: 'new@example.com workspace', isPersonal: true },
+    });
+    expect(mockDb.membership.create).toHaveBeenCalledWith({
+      data: {
+        workspaceId: 'workspace-test',
+        userId: TEST_USER.id,
+        role: 'OWNER',
+      },
+    });
   });
 
   it('does not return the password hash in the response', async () => {

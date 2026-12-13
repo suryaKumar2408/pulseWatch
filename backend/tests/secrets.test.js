@@ -29,6 +29,13 @@ describe('secret vault API', () => {
   beforeEach(() => {
     db = {
       user: { findUnique: jest.fn().mockResolvedValue(user) },
+      membership: {
+        findFirst: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-test',
+          userId: user.id,
+          role: 'OWNER',
+        }),
+      },
       secret: {
         create: jest.fn(),
         findMany: jest.fn(),

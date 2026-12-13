@@ -1,7 +1,6 @@
 'use strict';
 
 const { Router } = require('express');
-const { getDb } = require('../lib/db');
 const { getVault, MASKED_SECRET } = require('../lib/secretVault');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
@@ -11,10 +10,16 @@ const {
   updateSecretSchema,
   listSecretsSchema,
 } = require('../lib/validators/secret');
+const {
+  requireWorkspaceScope,
+  requireWorkspacePermission,
+  assertWorkspacePermission,
+} = require('../workspaces/middleware');
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireWorkspaceScope);
+router.workspaceScoped = true;
 
 function toSecretResponse(secret) {
   return {
@@ -27,18 +32,20 @@ function toSecretResponse(secret) {
   };
 }
 
-async function findOwnedSecret(db, secretId, userId) {
+async function findOwnedSecret(db, secretId, userId, workspaceId) {
   const secret = await db.secret.findFirst({
     where: { id: secretId, userId },
   });
-  if (!secret) throw createError('Secret not found', 404, 'NOT_FOUND');
+  if (!secret || (secret.workspaceId && secret.workspaceId !== workspaceId)) {
+    throw createError('Secret not found', 404, 'NOT_FOUND');
+  }
   return secret;
 }
 
-router.post('/', validateRequest({ body: createSecretSchema }), async (req, res) => {
+router.post('/', requireWorkspacePermission('secret:manage'), validateRequest({ body: createSecretSchema }), async (req, res) => {
   const data = createSecretSchema.parse(req.body);
   const encrypted = getVault().encrypt(data.value);
-  const secret = await getDb().secret.create({
+  const secret = await req.db.secret.create({
     data: {
       userId: req.user.id,
       name: data.name,
@@ -50,8 +57,8 @@ router.post('/', validateRequest({ body: createSecretSchema }), async (req, res)
   return res.status(201).json({ data: toSecretResponse(secret) });
 });
 
-router.get('/', validateRequest({ query: listSecretsSchema }), async (req, res) => {
-  const secrets = await getDb().secret.findMany({
+router.get('/', requireWorkspacePermission('secret:read'), validateRequest({ query: listSecretsSchema }), async (req, res) => {
+  const secrets = await req.db.secret.findMany({
     where: { userId: req.user.id },
     orderBy: { createdAt: 'desc' },
     select: {
@@ -65,8 +72,8 @@ router.get('/', validateRequest({ query: listSecretsSchema }), async (req, res) 
   return res.json({ data: secrets.map(toSecretResponse) });
 });
 
-router.get('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
-  const secret = await findOwnedSecret(getDb(), req.params.id, req.user.id);
+router.get('/:id', requireWorkspacePermission('secret:read'), validateRequest({ params: idParamsSchema }), async (req, res) => {
+  const secret = await findOwnedSecret(req.db, req.params.id, req.user.id, req.workspaceId);
   return res.json({ data: toSecretResponse(secret) });
 });
 
@@ -75,8 +82,9 @@ router.patch(
   validateRequest({ params: idParamsSchema, body: updateSecretSchema }),
   async (req, res) => {
     const data = updateSecretSchema.parse(req.body);
-    const db = getDb();
-    await findOwnedSecret(db, req.params.id, req.user.id);
+    const db = req.db;
+    await findOwnedSecret(db, req.params.id, req.user.id, req.workspaceId);
+    assertWorkspacePermission(req, 'secret:manage');
 
     const update = {};
     if (data.name !== undefined) update.name = data.name;
@@ -91,8 +99,9 @@ router.patch(
 );
 
 router.delete('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
-  const db = getDb();
-  await findOwnedSecret(db, req.params.id, req.user.id);
+  const db = req.db;
+  await findOwnedSecret(db, req.params.id, req.user.id, req.workspaceId);
+  assertWorkspacePermission(req, 'secret:manage');
   await db.secret.delete({ where: { id: req.params.id } });
   return res.status(204).send();
 });

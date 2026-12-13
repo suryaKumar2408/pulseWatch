@@ -11,6 +11,43 @@ function createMockDb() {
       findUnique: jest.fn(),
       findFirst:  jest.fn(),
     },
+    workspace: {
+      create: jest.fn(async ({ data }) => ({ id: 'workspace-test', ...data })),
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+    membership: {
+      create: jest.fn(async ({ data }) => data),
+      findUnique: jest.fn(),
+      findFirst: jest.fn().mockImplementation(({ where } = {}) => Promise.resolve({
+        workspaceId: where?.workspaceId || `personal_${where?.userId || 'user-test'}`,
+        userId: where?.userId || 'user-test',
+        role: 'OWNER',
+        workspace: {
+          id: where?.workspaceId || `personal_${where?.userId || 'user-test'}`,
+          isPersonal: true,
+        },
+      })),
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(1),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      update: jest.fn(),
+      delete: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
+    workspaceInvitation: {
+      create: jest.fn(),
+      findUnique: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn(),
+      delete: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     monitor: {
       create:     jest.fn(),
       findUnique: jest.fn(),
@@ -31,7 +68,13 @@ function createMockDb() {
     },
     checkResult: {
       create:   jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-check-id', ...data })),
+      findUnique: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
+      update: jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-check-id', ...data })),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      delete: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       count:    jest.fn().mockResolvedValue(0),
     },
     incident: {
@@ -40,6 +83,7 @@ function createMockDb() {
       findFirst:  jest.fn().mockResolvedValue(null),
       findMany:   jest.fn().mockResolvedValue([]),
       update:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-inc-id', ...data })),
+      delete:     jest.fn(),
       count:      jest.fn().mockResolvedValue(0),
     },
     notification: {
@@ -48,6 +92,7 @@ function createMockDb() {
       findFirst:  jest.fn().mockResolvedValue(null),
       findMany:   jest.fn().mockResolvedValue([]),
       update:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-notif-id', ...data })),
+      delete:     jest.fn(),
       count:      jest.fn().mockResolvedValue(0),
     },
     notificationChannelEndpoint: {
@@ -56,6 +101,9 @@ function createMockDb() {
       findMany:   jest.fn().mockResolvedValue([]),
       update:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-channel-id', ...data })),
       delete:     jest.fn(),
+      findUnique: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(async (cb) => {

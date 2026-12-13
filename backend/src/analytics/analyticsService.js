@@ -298,18 +298,18 @@ async function getMonitorAnalytics(db, { monitorId, period = '24h', from: custom
  *
  * @param {Object} db - Prisma client
  * @param {Object} options
- * @param {string} options.userId
+ * @param {string} options.workspaceId
+ * @param {string} [options.userId] - retained in the response for API compatibility
  * @param {string} [options.period='24h']
  * @param {string} [options.from]
  * @param {string} [options.to]
  * @param {Date}   [options.referenceDate]
  */
-async function getUserAnalytics(db, { userId, period = '24h', from: customFrom, to: customTo, referenceDate }) {
+async function getUserAnalytics(db, { userId, workspaceId, period = '24h', from: customFrom, to: customTo, referenceDate }) {
   const bounds = calculatePeriodBounds(period, customFrom, customTo, referenceDate);
-  const { from, to } = bounds;
 
   const monitors = await db.monitor.findMany({
-    where: { userId },
+    where: { workspaceId: workspaceId || userId },
     select: { id: true, name: true, url: true, status: true },
   });
 
@@ -318,6 +318,7 @@ async function getUserAnalytics(db, { userId, period = '24h', from: customFrom, 
   if (monitorIds.length === 0) {
     return {
       userId,
+      workspaceId,
       period: {
         name: bounds.name,
         from: bounds.from.toISOString(),
@@ -400,6 +401,7 @@ async function getUserAnalytics(db, { userId, period = '24h', from: customFrom, 
 
   return {
     userId,
+    workspaceId,
     period: {
       name: bounds.name,
       from: bounds.from.toISOString(),

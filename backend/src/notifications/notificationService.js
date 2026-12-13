@@ -158,9 +158,12 @@ async function dispatchStateChangeNotification(params = {}) {
     certificateInfo,
   });
 
+  const workspaceScope = monitor.workspaceId
+    ? { workspaceId: monitor.workspaceId }
+    : { userId: monitor.userId };
   let channels = await db.notificationChannelEndpoint.findMany({
     where: {
-      userId: monitor.userId,
+      ...workspaceScope,
       ...(monitor.notificationChannelsConfigured
         ? { id: { in: monitor.notificationChannelIds || [] } }
         : {}),
@@ -207,6 +210,7 @@ async function dispatchStateChangeNotification(params = {}) {
     try {
       notificationRecord = await db.notification.create({
         data: {
+          workspaceId: monitor.workspaceId || `personal_${monitor.userId}`,
           userId: monitor.userId,
           monitorId: monitor.id,
           incidentId: incident?.id ?? null,
@@ -232,14 +236,14 @@ async function dispatchStateChangeNotification(params = {}) {
       const vault = params.vault ?? getVault();
       if (channelConfig.targetSecretId) {
         const target = await db.secret.findFirst({
-          where: { id: channelConfig.targetSecretId, userId: monitor.userId },
+          where: { id: channelConfig.targetSecretId, ...workspaceScope },
         });
         if (!target) throw new Error('Configured channel target is unavailable');
         recipient = vault.decrypt(target);
       }
       if (channelConfig.signingSecretId) {
         const signingRecord = await db.secret.findFirst({
-          where: { id: channelConfig.signingSecretId, userId: monitor.userId },
+          where: { id: channelConfig.signingSecretId, ...workspaceScope },
         });
         if (!signingRecord) throw new Error('Configured channel signature is unavailable');
         signingSecret = vault.decrypt(signingRecord);
@@ -352,21 +356,36 @@ async function retryNotification(notificationId, options = {}) {
   let signingSecret;
   if (notification.channelEndpointId) {
     const channel = await db.notificationChannelEndpoint.findFirst({
-      where: { id: notification.channelEndpointId, userId: notification.userId },
+      where: {
+        id: notification.channelEndpointId,
+        ...(notification.workspaceId
+          ? { workspaceId: notification.workspaceId }
+          : { userId: notification.userId }),
+      },
     });
     if (!channel) throw new Error('Notification channel not found');
     recipient = channel.recipient;
     const vault = options.vault ?? getVault();
     if (channel.targetSecretId) {
       const target = await db.secret.findFirst({
-        where: { id: channel.targetSecretId, userId: notification.userId },
+        where: {
+          id: channel.targetSecretId,
+          ...(notification.workspaceId
+            ? { workspaceId: notification.workspaceId }
+            : { userId: notification.userId }),
+        },
       });
       if (!target) throw new Error('Notification channel secret not found');
       recipient = vault.decrypt(target);
     }
     if (channel.signingSecretId) {
       const signing = await db.secret.findFirst({
-        where: { id: channel.signingSecretId, userId: notification.userId },
+        where: {
+          id: channel.signingSecretId,
+          ...(notification.workspaceId
+            ? { workspaceId: notification.workspaceId }
+            : { userId: notification.userId }),
+        },
       });
       if (!signing) throw new Error('Notification channel secret not found');
       signingSecret = vault.decrypt(signing);

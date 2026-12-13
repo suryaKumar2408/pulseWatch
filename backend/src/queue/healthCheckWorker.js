@@ -82,10 +82,13 @@ async function processMonitorCheckJob(job, dependencies = {}) {
       : null;
 
   if (credential) {
+    const secretScope = monitor.workspaceId
+      ? { workspaceId: monitor.workspaceId }
+      : { userId: monitor.userId };
     const secret = await db.secret.findFirst({
       where: {
         id: credential.id,
-        userId: monitor.userId,
+        ...secretScope,
         kind: credential.kind,
       },
     });
