@@ -2,6 +2,7 @@
 
 const { Router } = require('express');
 const { getDb } = require('../lib/db');
+const { getVault, MASKED_SECRET } = require('../lib/secretVault');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { listNotificationsSchema } = require('../lib/validators/notification');
@@ -9,11 +10,141 @@ const {
   retryNotification,
   maskWebhookRecipient,
 } = require('../notifications/notificationService');
+const { defaultRegistry } = require('../notifications/providers');
+const { validateSlackHook, validateWebhookUrl } = require('../notifications/providers');
+const { createNotificationChannelSchema } = require('../lib/validators/notification');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 
 const router = Router();
 
 router.use(requireAuth);
+
+const CHANNEL_SECRET_KINDS = Object.freeze({
+  SLACK: { target: 'SLACK_WEBHOOK_URL' },
+  WEBHOOK: { target: 'NOTIFICATION_WEBHOOK_URL', signing: 'SIGNING_SECRET' },
+});
+
+function channelResponse(channel) {
+  return {
+    id: channel.id,
+    name: channel.name,
+    channel: channel.channel,
+    recipient: ['EMAIL', 'TELEGRAM'].includes(channel.channel)
+      ? channel.recipient
+      : MASKED_SECRET,
+    targetConfigured: Boolean(channel.targetSecretId),
+    signingSecretConfigured: Boolean(channel.signingSecretId),
+    createdAt: channel.createdAt,
+    updatedAt: channel.updatedAt,
+  };
+}
+
+async function assertOwnedSecret(db, secretId, userId, kind) {
+  const secret = await db.secret.findFirst({
+    where: { id: secretId, userId, kind },
+  });
+  if (!secret) throw createError('Notification channel secret not found', 400, 'VALIDATION_ERROR');
+  return secret;
+}
+
+async function readSecret(db, secretId, userId) {
+  const record = await db.secret.findFirst({ where: { id: secretId, userId } });
+  if (!record) throw createError('Notification channel secret not found', 400, 'VALIDATION_ERROR');
+  return getVault().decrypt(record);
+}
+
+router.get('/channels', validateRequest(), async (req, res) => {
+  const channels = await getDb().notificationChannelEndpoint.findMany({
+    where: { userId: req.user.id },
+    orderBy: { createdAt: 'desc' },
+  });
+  return res.json({ data: channels.map(channelResponse) });
+});
+
+router.post('/channels', validateRequest({ body: createNotificationChannelSchema }), async (req, res) => {
+  const data = createNotificationChannelSchema.parse(req.body);
+  const db = getDb();
+  const secretKinds = CHANNEL_SECRET_KINDS[data.channel];
+  if (secretKinds?.target) {
+    const target = await assertOwnedSecret(db, data.targetSecretId, req.user.id, secretKinds.target);
+    try {
+      const targetUrl = getVault().decrypt(target);
+      if (data.channel === 'SLACK') validateSlackHook(targetUrl);
+      else {
+        targetUrl.withValue((value) => {
+          if (new URL(value).protocol !== 'https:') throw new Error('HTTPS required');
+        });
+        validateWebhookUrl(targetUrl);
+      }
+    } catch {
+      throw createError('Notification channel URL is invalid', 400, 'VALIDATION_ERROR');
+    }
+  }
+  if (secretKinds?.signing) {
+    await assertOwnedSecret(db, data.signingSecretId, req.user.id, secretKinds.signing);
+  }
+
+  const channel = await db.notificationChannelEndpoint.create({
+    data: {
+      userId: req.user.id,
+      name: data.name,
+      channel: data.channel,
+      recipient: data.recipient,
+      targetSecretId: data.targetSecretId,
+      signingSecretId: data.signingSecretId,
+    },
+  });
+  return res.status(201).json({ data: channelResponse(channel) });
+});
+
+router.post(
+  '/channels/:id/test',
+  validateRequest({ params: idParamsSchema }),
+  async (req, res) => {
+    const db = getDb();
+    const channel = await db.notificationChannelEndpoint.findFirst({
+      where: { id: req.params.id, userId: req.user.id },
+    });
+    if (!channel) throw createError('Notification channel not found', 404, 'NOT_FOUND');
+
+    let recipient = channel.recipient;
+    let signingSecret;
+    if (channel.targetSecretId) {
+      recipient = await readSecret(db, channel.targetSecretId, req.user.id);
+    }
+    if (channel.signingSecretId) {
+      signingSecret = await readSecret(db, channel.signingSecretId, req.user.id);
+    }
+
+    try {
+      await defaultRegistry.get(channel.channel).send({
+        recipient,
+        signingSecret,
+        subject: 'PulseWatch test message',
+        body: `Test message for notification channel "${channel.name}".`,
+        metadata: { event: 'TEST' },
+      });
+    } catch {
+      throw createError('Notification test delivery failed', 502, 'NOTIFICATION_TEST_FAILED');
+    }
+    return res.json({ data: { delivered: true } });
+  },
+);
+
+router.delete(
+  '/channels/:id',
+  validateRequest({ params: idParamsSchema }),
+  async (req, res) => {
+    const db = getDb();
+    const channel = await db.notificationChannelEndpoint.findFirst({
+      where: { id: req.params.id, userId: req.user.id },
+      select: { id: true },
+    });
+    if (!channel) throw createError('Notification channel not found', 404, 'NOT_FOUND');
+    await db.notificationChannelEndpoint.delete({ where: { id: channel.id } });
+    return res.status(204).send();
+  },
+);
 
 // ── GET /api/v1/notifications ─────────────────────────────────────────────────
 // Returns notifications across all monitors belonging to the authenticated user

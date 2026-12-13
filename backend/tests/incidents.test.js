@@ -156,6 +156,34 @@ describe('Incident Management', () => {
       expect(outcome.incident.status).toBe('OPEN');
     });
 
+    it('records an empty HTTP 200 response for failure hints on the incident', async () => {
+      const monitor = {
+        ...MONITOR_FIXTURE,
+        status: MonitorStatus.UP,
+        consecutiveFailures: 2,
+        consecutiveSuccesses: 0,
+      };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      mockDb.incident.findFirst.mockResolvedValue(null);
+
+      await processCheckResult(MONITOR_ID, {
+        success: false,
+        statusCode: 200,
+        responseTimeMs: 30,
+        errorCode: 'RULE_FAILED',
+        errorMessage: 'Response body does not contain the text.',
+        responseSnippet: '',
+        checkedAt: new Date('2026-03-01T12:03:00Z'),
+      }, { db: mockDb });
+
+      expect(mockDb.incident.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          statusCode: 200,
+          responseBodyEmpty: true,
+        }),
+      });
+    });
+
     it('does not create multiple incidents during an ongoing outage (4th and 5th failure)', async () => {
       const alreadyDownMonitor = {
         ...MONITOR_FIXTURE,
@@ -431,6 +459,27 @@ describe('Incident Management', () => {
       const res = await request(app).get('/api/v1/incidents');
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe('UNAUTHORIZED');
+    });
+
+    describe('GET /api/v1/incidents/:id failure hints', () => {
+      it('includes a plain-language hint without exposing the incident body', async () => {
+        mockDb.incident.findFirst.mockResolvedValue({
+          ...SAMPLE_INCIDENTS[0],
+          cause: 'Received HTTP 503; response contained private response body',
+        });
+
+        const res = await request(app)
+          .get('/api/v1/incidents/inc-001')
+          .set('Authorization', AUTH_HEADER);
+
+        expect(res.status).toBe(200);
+        expect(res.body.data.failureHint).toEqual(expect.objectContaining({
+          summary: expect.any(String),
+          likelyCause: expect.any(String),
+          firstSteps: expect.any(String),
+        }));
+        expect(JSON.stringify(res.body.data.failureHint)).not.toContain('private response body');
+      });
     });
   });
 });

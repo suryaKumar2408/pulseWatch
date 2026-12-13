@@ -49,6 +49,13 @@ function createMockDb() {
       update:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-notif-id', ...data })),
       count:      jest.fn().mockResolvedValue(0),
     },
+    notificationChannelEndpoint: {
+      create:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-channel-id', ...data })),
+      findFirst:  jest.fn(),
+      findMany:   jest.fn().mockResolvedValue([]),
+      update:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-channel-id', ...data })),
+      delete:     jest.fn(),
+    },
     $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(async (cb) => {
       if (typeof cb === 'function') {

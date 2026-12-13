@@ -23,4 +23,28 @@ const listNotificationsSchema = z.object({
   order: z.enum(['asc', 'desc']).default('desc'),
 }).strict();
 
-module.exports = { listNotificationsSchema };
+const createNotificationChannelSchema = z.discriminatedUnion('channel', [
+  z.object({
+    channel: z.literal('EMAIL'),
+    name: z.string().trim().min(1).max(100),
+    recipient: z.string().email().max(320),
+  }).strict(),
+  z.object({
+    channel: z.literal('TELEGRAM'),
+    name: z.string().trim().min(1).max(100),
+    recipient: z.string().trim().min(1).max(100),
+  }).strict(),
+  z.object({
+    channel: z.literal('SLACK'),
+    name: z.string().trim().min(1).max(100),
+    targetSecretId: z.string().min(1).max(128),
+  }).strict(),
+  z.object({
+    channel: z.literal('WEBHOOK'),
+    name: z.string().trim().min(1).max(100),
+    targetSecretId: z.string().min(1).max(128),
+    signingSecretId: z.string().min(1).max(128),
+  }).strict(),
+]);
+
+module.exports = { listNotificationsSchema, createNotificationChannelSchema };

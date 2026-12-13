@@ -5,6 +5,8 @@ const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { listIncidentsSchema } = require('../lib/validators/incident');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
+const { explainFailure } = require('../lib/explainFailure');
+const { maskWebhookRecipient } = require('../notifications/notificationService');
 
 const router = Router();
 
@@ -52,7 +54,10 @@ router.get('/', validateRequest({ query: listIncidentsSchema }), async (req, res
   ]);
 
     return res.json({
-      data: incidents,
+      data: incidents.map((incident) => ({
+        ...incident,
+        failureHint: explainFailure(incident),
+      })),
       pagination: {
         page,
         limit,
@@ -88,7 +93,13 @@ router.get('/', validateRequest({ query: listIncidentsSchema }), async (req, res
     });
   }
 
-  return res.json({ data: incident });
+  return res.json({
+    data: {
+      ...incident,
+      failureHint: explainFailure(incident),
+      notifications: incident.notifications?.map(maskWebhookRecipient),
+    },
+  });
 });
 
 module.exports = router;

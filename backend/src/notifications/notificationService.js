@@ -16,7 +16,11 @@
 const { getDb } = require('../lib/db');
 const { defaultRegistry } = require('./providers');
 const logger = require('../lib/logger');
-const { MASKED_SECRET } = require('../lib/secretVault');
+const { MASKED_SECRET, getVault } = require('../lib/secretVault');
+const { redactSensitive, redactResponseSnippet } = require('../lib/redact');
+const { explainFailure } = require('../lib/explainFailure');
+
+const NOTIFICATION_COOLDOWN_MS = 5 * 60 * 1000;
 
 const NotificationEvents = Object.freeze({
   MONITOR_DOWN:      'MONITOR_DOWN',
@@ -25,7 +29,7 @@ const NotificationEvents = Object.freeze({
 });
 
 function maskWebhookRecipient(notification) {
-  if (!notification || notification.channel !== 'WEBHOOK') return notification;
+  if (!notification || !['WEBHOOK', 'SLACK'].includes(notification.channel)) return notification;
   const sanitized = { ...notification, recipient: MASKED_SECRET };
   if (typeof sanitized.error === 'string' && notification.recipient) {
     sanitized.error = sanitized.error.split(notification.recipient).join(MASKED_SECRET);
@@ -33,21 +37,25 @@ function maskWebhookRecipient(notification) {
   return sanitized;
 }
 
+function safeAlertText(value, maxBytes = 500) {
+  return redactResponseSnippet(String(value ?? ''), maxBytes) || '';
+}
+
 /**
  * Formats subject and body for a state change alert.
  */
 function formatNotificationContent({ monitor, event, transition, incident, checkResult }) {
-  const monitorName = monitor.name || 'Unnamed Monitor';
-  const monitorUrl  = monitor.url || '';
+  const monitorName = safeAlertText(monitor.name || 'Unnamed Monitor', 100);
   const timestamp   = (transition.timestamp instanceof Date ? transition.timestamp : new Date()).toISOString();
 
   if (event === NotificationEvents.MONITOR_DOWN) {
-    const reason = checkResult?.errorMessage ?? incident?.cause ?? '3 consecutive check failures';
-    const code = checkResult?.errorCode ?? incident?.errorCode ?? 'UNKNOWN';
+    const reason = safeAlertText(checkResult?.errorMessage ?? incident?.cause ?? '3 consecutive check failures');
+    const code = safeAlertText(checkResult?.errorCode ?? incident?.errorCode ?? 'UNKNOWN', 100);
+    const guidance = explainFailure(checkResult ?? incident);
 
     return {
       subject: `[Outage Alert] ${monitorName} is DOWN`,
-      body: `Monitor "${monitorName}" (${monitorUrl}) is DOWN.\nReason: ${reason} (${code})\nOutage started at: ${timestamp}`,
+      body: `Monitor "${monitorName}" is DOWN.\nReason: ${reason} (${code})\nHint: ${guidance.summary}\nLikely cause: ${guidance.likelyCause}\nFirst steps: ${guidance.firstSteps}\nOutage started at: ${timestamp}`,
     };
   }
 
@@ -56,21 +64,22 @@ function formatNotificationContent({ monitor, event, transition, incident, check
 
     return {
       subject: `[Recovery] ${monitorName} is UP`,
-      body: `Monitor "${monitorName}" (${monitorUrl}) has recovered.\nOutage duration: ${duration}\nRecovered at: ${timestamp}`,
+      body: `Monitor "${monitorName}" has recovered.\nOutage duration: ${duration}\nRecovered at: ${timestamp}`,
     };
   }
 
   if (event === NotificationEvents.MONITOR_DEGRADED) {
-    const reason = checkResult?.errorMessage ?? 'Latency rule threshold exceeded';
+    const reason = safeAlertText(checkResult?.errorMessage ?? 'Latency rule threshold exceeded');
+    const guidance = explainFailure(checkResult);
     return {
       subject: `[Performance Alert] ${monitorName} is DEGRADED`,
-      body: `Monitor "${monitorName}" (${monitorUrl}) is DEGRADED.\nReason: ${reason}\nDetected at: ${timestamp}`,
+      body: `Monitor "${monitorName}" is DEGRADED.\nReason: ${reason}\nHint: ${guidance.summary}\nLikely cause: ${guidance.likelyCause}\nFirst steps: ${guidance.firstSteps}\nDetected at: ${timestamp}`,
     };
   }
 
   return {
     subject: `[Alert] ${monitorName} status changed`,
-    body: `Monitor "${monitorName}" (${monitorUrl}) status changed at ${timestamp}`,
+    body: `Monitor "${monitorName}" status changed at ${timestamp}`,
   };
 }
 
@@ -113,23 +122,8 @@ async function dispatchStateChangeNotification(params = {}) {
     return null;
   }
 
-  const db       = params.db ?? getDb();
+  const db = params.db ?? getDb();
   const registry = params.registry ?? defaultRegistry;
-  const channel  = 'EMAIL';
-
-  let recipient = user?.email;
-  if (!recipient && monitor.userId) {
-    try {
-      const dbUser = await db.user.findUnique({ where: { id: monitor.userId } });
-      recipient = dbUser?.email;
-    } catch {
-      // Ignore user lookup error; fallback will handle missing recipient
-    }
-  }
-
-  // Fallback recipient if user email could not be loaded
-  recipient = recipient || `user-${monitor.userId}@pulsewatch.internal`;
-
   const { subject, body } = formatNotificationContent({
     monitor,
     event,
@@ -138,106 +132,160 @@ async function dispatchStateChangeNotification(params = {}) {
     checkResult,
   });
 
-  let notificationRecord;
-
-  // 1. Record pending notification attempt in database
-  try {
-    notificationRecord = await db.notification.create({
-      data: {
-        userId:     monitor.userId,
-        monitorId:  monitor.id,
-        incidentId: incident?.id ?? null,
-        event,
-        channel,
-        recipient,
-        subject,
-        body,
-        status:   'PENDING',
-        attempts: 0,
-      },
-    });
-  } catch (err) {
-    logger.error(
-      { monitorId: monitor.id, err: err.message },
-      'Failed to create notification record in database',
-    );
-    // Fault isolation: Never throw to the worker
-    return null;
+  let channels = await db.notificationChannelEndpoint.findMany({
+    where: {
+      userId: monitor.userId,
+      ...(monitor.notificationChannelsConfigured
+        ? { id: { in: monitor.notificationChannelIds || [] } }
+        : {}),
+    },
+  });
+  if (!monitor.notificationChannelsConfigured && channels.length === 0) {
+    let recipient = user?.email;
+    if (!recipient && monitor.userId) {
+      const dbUser = await db.user.findUnique({ where: { id: monitor.userId } });
+      recipient = dbUser?.email;
+    }
+    channels = [{
+      id: null,
+      channel: 'EMAIL',
+      recipient: recipient || `user-${monitor.userId}@pulsewatch.internal`,
+      displayRecipient: recipient || `user-${monitor.userId}@pulsewatch.internal`,
+    }];
   }
 
-  // 2. Attempt delivery through the registered provider
-  try {
-    const provider = registry.get(channel);
+  if (channels.length === 0) return null;
+  const outcomes = [];
 
-    await provider.send({
-      recipient,
-      subject,
-      body,
-      metadata: {
-        notificationId: notificationRecord.id,
-        monitorId:      monitor.id,
-        incidentId:     incident?.id ?? null,
-        event,
-      },
-    });
-
-    // 3. Mark as delivered on success
-    const updated = await db.notification.update({
-      where: { id: notificationRecord.id },
-      data: {
-        status:   'DELIVERED',
-        sentAt:   new Date(),
-        attempts: { increment: 1 },
-        error:    null,
-      },
-    });
-
-    logger.info(
-      {
-        notificationId: updated.id,
+  for (const channelConfig of channels) {
+    const channel = channelConfig.channel;
+    const createdAfter = new Date(Date.now() - NOTIFICATION_COOLDOWN_MS);
+    const prior = await db.notification.findFirst({
+      where: {
         monitorId: monitor.id,
         event,
-        recipient: channel === 'WEBHOOK' ? MASKED_SECRET : recipient,
+        channel,
+        channelEndpointId: channelConfig.id,
+        createdAt: { gte: createdAfter },
       },
-      'Notification successfully delivered',
-    );
-
-    return { notification: updated, delivered: true };
-  } catch (deliveryErr) {
-    // 4. Mark as failed and record error detail
-    logger.error(
-      {
-        notificationId: notificationRecord.id,
-        monitorId:      monitor.id,
-        recipient: channel === 'WEBHOOK' ? MASKED_SECRET : recipient,
-        err: channel === 'WEBHOOK' ? 'Webhook delivery failed' : deliveryErr.message,
-      },
-      'Notification delivery failed — recorded for recovery',
-    );
-
-    let updatedFailed;
-    try {
-      updatedFailed = await db.notification.update({
-        where: { id: notificationRecord.id },
-        data: {
-          status:   'FAILED',
-          error: channel === 'WEBHOOK'
-            ? 'Webhook delivery failed'
-            : (deliveryErr.message || 'Delivery error'),
-          attempts: { increment: 1 },
-        },
-      });
-    } catch {
-      updatedFailed = notificationRecord;
+      select: { id: true },
+    });
+    if (prior) {
+      outcomes.push({ delivered: false, deduplicated: true, notification: prior });
+      continue;
     }
 
-    // Fault isolation: Return failed result without throwing
-    return {
-      notification: updatedFailed,
-      delivered: false,
-      error: channel === 'WEBHOOK' ? 'Webhook delivery failed' : deliveryErr.message,
-    };
+    const safeRecipient = channelConfig.displayRecipient
+      || (channel === 'EMAIL' ? channelConfig.recipient : (channelConfig.name || channel));
+    let notificationRecord;
+    try {
+      notificationRecord = await db.notification.create({
+        data: {
+          userId: monitor.userId,
+          monitorId: monitor.id,
+          incidentId: incident?.id ?? null,
+          channelEndpointId: channelConfig.id,
+          event,
+          channel,
+          recipient: safeRecipient,
+          subject,
+          body,
+          status: 'PENDING',
+          attempts: 0,
+        },
+      });
+    } catch (err) {
+      logger.error({ monitorId: monitor.id }, 'Failed to create notification delivery log');
+      outcomes.push({ delivered: false, error: 'Failed to create notification delivery log' });
+      continue;
+    }
+
+    let recipient = channelConfig.recipient;
+    let signingSecret;
+    try {
+      const vault = params.vault ?? getVault();
+      if (channelConfig.targetSecretId) {
+        const target = await db.secret.findFirst({
+          where: { id: channelConfig.targetSecretId, userId: monitor.userId },
+        });
+        if (!target) throw new Error('Configured channel target is unavailable');
+        recipient = vault.decrypt(target);
+      }
+      if (channelConfig.signingSecretId) {
+        const signingRecord = await db.secret.findFirst({
+          where: { id: channelConfig.signingSecretId, userId: monitor.userId },
+        });
+        if (!signingRecord) throw new Error('Configured channel signature is unavailable');
+        signingSecret = vault.decrypt(signingRecord);
+      }
+    } catch {
+      let failedRecord;
+      try {
+        failedRecord = await db.notification.update({
+          where: { id: notificationRecord.id },
+          data: {
+            status: 'FAILED',
+            error: 'Notification channel credentials are unavailable',
+            attempts: { increment: 1 },
+          },
+        });
+      } catch {
+        failedRecord = notificationRecord;
+      }
+      outcomes.push({
+        notification: failedRecord,
+        delivered: false,
+        error: 'Notification channel credentials are unavailable',
+      });
+      continue;
+    }
+
+    try {
+      await registry.get(channel).send({
+        recipient,
+        signingSecret,
+        subject,
+        body,
+        metadata: {
+          notificationId: notificationRecord.id,
+          monitorId: monitor.id,
+          incidentId: incident?.id ?? null,
+          event,
+        },
+      });
+      const updated = await db.notification.update({
+        where: { id: notificationRecord.id },
+        data: { status: 'DELIVERED', sentAt: new Date(), attempts: { increment: 1 }, error: null },
+      });
+      logger.info({ notificationId: updated.id, monitorId: monitor.id, event, channel },
+        'Notification successfully delivered');
+      outcomes.push({ notification: updated, delivered: true });
+    } catch (deliveryErr) {
+      const safeError = channel === 'EMAIL'
+        ? String(redactSensitive(deliveryErr.message || 'Delivery error')).slice(0, 500)
+        : 'Notification delivery failed';
+      logger.error({ notificationId: notificationRecord.id, monitorId: monitor.id, channel, err: 'Notification delivery failed' },
+        'Notification delivery failed — recorded for recovery');
+      let updatedFailed;
+      try {
+        updatedFailed = await db.notification.update({
+          where: { id: notificationRecord.id },
+          data: { status: 'FAILED', error: safeError, attempts: { increment: 1 } },
+        });
+      } catch {
+        updatedFailed = notificationRecord;
+      }
+      outcomes.push({ notification: updatedFailed, delivered: false, error: safeError });
+    }
   }
+
+  const first = outcomes[0] || {};
+  return {
+    ...first,
+    delivered: outcomes.length > 0 && outcomes.every((outcome) => outcome.delivered),
+    deduplicated: outcomes.length > 0 && outcomes.every((outcome) => outcome.deduplicated),
+    notifications: outcomes.map((outcome) => outcome.notification).filter(Boolean),
+  };
 }
 
 /**
@@ -266,10 +314,35 @@ async function retryNotification(notificationId, options = {}) {
   }
 
   const provider = registry.get(notification.channel);
+  let recipient = notification.recipient;
+  let signingSecret;
+  if (notification.channelEndpointId) {
+    const channel = await db.notificationChannelEndpoint.findFirst({
+      where: { id: notification.channelEndpointId, userId: notification.userId },
+    });
+    if (!channel) throw new Error('Notification channel not found');
+    recipient = channel.recipient;
+    const vault = options.vault ?? getVault();
+    if (channel.targetSecretId) {
+      const target = await db.secret.findFirst({
+        where: { id: channel.targetSecretId, userId: notification.userId },
+      });
+      if (!target) throw new Error('Notification channel secret not found');
+      recipient = vault.decrypt(target);
+    }
+    if (channel.signingSecretId) {
+      const signing = await db.secret.findFirst({
+        where: { id: channel.signingSecretId, userId: notification.userId },
+      });
+      if (!signing) throw new Error('Notification channel secret not found');
+      signingSecret = vault.decrypt(signing);
+    }
+  }
 
   try {
     await provider.send({
-      recipient: notification.recipient,
+      recipient,
+      signingSecret,
       subject:   notification.subject,
       body:      notification.body,
       metadata: {
@@ -293,19 +366,19 @@ async function retryNotification(notificationId, options = {}) {
 
     return { notification: updated, delivered: true };
   } catch (err) {
+    const safeError = notification.channel === 'EMAIL'
+      ? String(redactSensitive(err.message || 'Retry delivery error')).slice(0, 500)
+      : 'Notification delivery failed';
     const updated = await db.notification.update({
       where: { id: notification.id },
       data: {
         status:   'FAILED',
-        error: notification.channel === 'WEBHOOK'
-          ? 'Webhook delivery failed'
-          : (err.message || 'Retry delivery error'),
+        error: safeError,
         attempts: { increment: 1 },
       },
     });
 
-    const error = notification.channel === 'WEBHOOK' ? 'Webhook delivery failed' : err.message;
-    return { notification: updated, delivered: false, error };
+    return { notification: updated, delivered: false, error: safeError };
   }
 }
 

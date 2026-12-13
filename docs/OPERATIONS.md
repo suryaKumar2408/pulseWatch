@@ -93,7 +93,8 @@ named database and Redis volumes.
 ## Secret vault and key rotation
 
 The API accepts secrets of kind `MONITOR_AUTH_TOKEN`, `MONITOR_CUSTOM_HEADER`,
-`SLACK_WEBHOOK_URL`, `TELEGRAM_BOT_SETTINGS`, or `SIGNING_SECRET` at `/api/v1/secrets`. Secret values
+`SLACK_WEBHOOK_URL`, `NOTIFICATION_WEBHOOK_URL`, `TELEGRAM_BOT_SETTINGS`, or
+`SIGNING_SECRET` at `/api/v1/secrets`. Secret values
 are encrypted with AES-256-GCM before storage. Secret responses return only
 `[REDACTED]`; monitor credentials can be linked by `authSecretId`, and are
 decrypted only by the worker immediately before a check. Store structured
@@ -107,6 +108,39 @@ at rest and are never included in check history. Latency-only rule failures set
 the monitor to `DEGRADED` without creating downtime or an incident; the worker
 alerts after three consecutive degraded checks and sends a recovery alert.
 Stored response snippets are redacted and limited to 1 KiB.
+
+## Notification channels and delivery
+
+Notification channels belong to the authenticated user account (the current
+single-owner workspace). Create and list channels through
+`/api/v1/notifications/channels`; test a saved channel with
+`POST /api/v1/notifications/channels/:id/test`. To use every account channel,
+leave `notificationChannelIds` off the monitor. Set that field when creating or
+patching a monitor to select specific channels for it; an empty list disables
+notifications for that monitor.
+
+- `EMAIL` accepts a destination email. In production, configure `EMAIL_API_URL`
+  and optionally `EMAIL_API_KEY`. PulseWatch POSTs JSON `{ "to", "subject",
+  "text" }` to that HTTPS endpoint through `safeFetch`. The API key is sent as a
+  bearer credential and is not logged. Without an API URL, delivery fails
+  explicitly rather than pretending to send mail (except in Jest's test
+  environment, where email delivery is simulated).
+- `SLACK` requires a vault secret of kind `SLACK_WEBHOOK_URL`; only
+  `https://hooks.slack.com/services/...` destinations are accepted.
+- `WEBHOOK` requires an HTTPS vault secret of kind `NOTIFICATION_WEBHOOK_URL` and a
+  separate `SIGNING_SECRET`. Requests include `X-PulseWatch-Timestamp` (Unix
+  seconds) and `X-PulseWatch-Signature` (`sha256=<hex>`), computed as
+  HMAC-SHA256 over `<timestamp>.<exact request body>`.
+- `TELEGRAM` uses a per-channel chat ID and the `TELEGRAM_BOT_TOKEN` environment
+  variable. Messages use HTML mode with text escaped before sending.
+
+All provider HTTP requests use `safeFetch`, have a five-second per-attempt
+timeout, and are retried once only for network failures or HTTP 5xx responses.
+HTTP 4xx responses are not retried. Repeated deliveries for the same monitor,
+event, and channel are deduplicated during a five-minute cooldown. Delivery
+records store endpoint names rather than webhook URLs or bot credentials.
+Incident responses and DOWN/DEGRADED alerts include plain-English failure
+hints that do not include response bodies or credentials.
 
 `VAULT_KEYS` is a JSON object whose values are base64-encoded 32-byte keys.
 `VAULT_CURRENT_KEY_ID` must name one of those keys. Every API, scheduler, and

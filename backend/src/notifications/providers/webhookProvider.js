@@ -1,8 +1,30 @@
 'use strict';
 
 const BaseNotificationProvider = require('./baseProvider');
+const crypto = require('crypto');
 const logger = require('../../lib/logger');
 const { safeFetch } = require('../../net/safeFetch');
+const { requestWithRetry } = require('./requestWithRetry');
+
+function revealSecret(value) {
+  if (value && typeof value.withValue === 'function') {
+    return value.withValue((secret) => secret);
+  }
+  return value;
+}
+
+function validateWebhookUrl(value) {
+  let url;
+  try {
+    url = new URL(revealSecret(value));
+  } catch {
+    throw new Error('Invalid webhook URL');
+  }
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('Webhook URL must use HTTP or HTTPS and cannot include credentials');
+  }
+  return url.toString();
+}
 
 /**
  * Webhook Notification Provider
@@ -14,37 +36,45 @@ class WebhookProvider extends BaseNotificationProvider {
     this.safeFetch = options.safeFetch ?? safeFetch;
     this.request = options.fetch;
     this.resolve = options.resolve;
-    this.timeoutMs = options.timeoutMs ?? 5000;
   }
 
   async send(payload) {
     const { recipient: webhookUrl, subject, body, metadata } = payload;
 
-    if (!webhookUrl || typeof webhookUrl !== 'string') {
+    if (typeof revealSecret(webhookUrl) !== 'string' || !revealSecret(webhookUrl)) {
       throw new Error('Invalid webhook URL');
     }
 
     try {
-      const response = await this.safeFetch(webhookUrl, {
+      const url = validateWebhookUrl(webhookUrl);
+
+      const timestamp = Math.floor(Date.now() / 1000).toString();
+      const requestBody = JSON.stringify({
+        event: metadata?.event,
+        subject,
+        body,
+        metadata,
+        timestamp: new Date(Number(timestamp) * 1000).toISOString(),
+      });
+      const signingSecret = revealSecret(payload.signingSecret);
+      const headers = { 'Content-Type': 'application/json' };
+      if (typeof signingSecret === 'string' && signingSecret.length > 0) {
+        const signature = crypto
+          .createHmac('sha256', signingSecret)
+          .update(`${timestamp}.${requestBody}`)
+          .digest('hex');
+        headers['X-PulseWatch-Timestamp'] = timestamp;
+        headers['X-PulseWatch-Signature'] = `sha256=${signature}`;
+      }
+
+      const response = await requestWithRetry(this.safeFetch, url, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          event: metadata?.event,
-          subject,
-          body,
-          metadata,
-          timestamp: new Date().toISOString(),
-        }),
-        timeoutMs: this.timeoutMs,
+        headers,
+        body: requestBody,
+        sensitiveHeaders: ['X-PulseWatch-Timestamp', 'X-PulseWatch-Signature'],
         _request: this.request,
         resolve: this.resolve,
       });
-
-      if (!response.ok) {
-        throw new Error(`Webhook endpoint returned HTTP ${response.status}`);
-      }
 
       logger.info({ status: response.status }, 'Webhook notification delivered');
 
@@ -61,3 +91,4 @@ class WebhookProvider extends BaseNotificationProvider {
 }
 
 module.exports = WebhookProvider;
+module.exports.validateWebhookUrl = validateWebhookUrl;

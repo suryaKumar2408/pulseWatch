@@ -61,6 +61,18 @@ async function assertMonitorSecret(db, secretId, userId, kind, label) {
   if (!secret) throw createError(`Monitor ${label} secret not found`, 400, 'VALIDATION_ERROR');
 }
 
+async function assertNotificationChannels(db, channelIds, userId) {
+  if (channelIds === undefined) return;
+  const uniqueIds = [...new Set(channelIds)];
+  const owned = await db.notificationChannelEndpoint.findMany({
+    where: { id: { in: uniqueIds }, userId },
+    select: { id: true },
+  });
+  if (owned.length !== uniqueIds.length) {
+    throw createError('One or more notification channels were not found', 400, 'VALIDATION_ERROR');
+  }
+}
+
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
 router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res) => {
@@ -71,10 +83,17 @@ router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res
   const db = getDb();
   await assertMonitorSecret(db, data.authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
   await assertMonitorSecret(db, data.headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
+  await assertNotificationChannels(db, data.notificationChannelIds, req.user.id);
   const monitor = await db.monitor.create({
     data: {
       ...data,
       userId: req.user.id,
+      ...(data.notificationChannelIds !== undefined
+        ? {
+          notificationChannelIds: [...new Set(data.notificationChannelIds)],
+          notificationChannelsConfigured: true,
+        }
+        : {}),
     },
   });
 
@@ -302,6 +321,7 @@ router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonit
   }
   await assertMonitorSecret(db, authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
   await assertMonitorSecret(db, headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
+  await assertNotificationChannels(db, data.notificationChannelIds, req.user.id);
 
   // Validate cross-field constraints between incoming updates and existing values
   const effectiveTimeout = data.timeoutSeconds ?? existing.timeoutSeconds;
@@ -316,7 +336,15 @@ router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonit
 
   const monitor = await db.monitor.update({
     where: { id: req.params.id },
-    data,
+    data: {
+      ...data,
+      ...(data.notificationChannelIds !== undefined
+        ? {
+          notificationChannelIds: [...new Set(data.notificationChannelIds)],
+          notificationChannelsConfigured: true,
+        }
+        : {}),
+    },
   });
 
   logger.info({ monitorId: monitor.id, userId: req.user.id }, 'Monitor updated');

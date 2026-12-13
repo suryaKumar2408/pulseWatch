@@ -79,6 +79,7 @@ const monitorBaseSchema = z.object({
   enabled: z.boolean().default(true),
   authSecretId: z.string().min(1).max(128).nullable().optional(),
   headerSecretId: z.string().min(1).max(128).nullable().optional(),
+  notificationChannelIds: z.array(z.string().min(1).max(128)).max(20).optional(),
 }).strict();
 
 // ── Create ────────────────────────────────────────────────────────────────────
