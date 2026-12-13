@@ -39,7 +39,7 @@ const TEST_USER = {
 };
 
 beforeAll(async () => {
-  TEST_USER.password = await bcrypt.hash('password123', 10);
+  TEST_USER.password = await bcrypt.hash('password1234', 10);
 });
 
 // ── Suite ─────────────────────────────────────────────────────────────────────
@@ -63,7 +63,7 @@ describe('POST /api/v1/auth/register', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: 'new@example.com', password: 'password123' });
+      .send({ email: 'new@example.com', password: 'password1234' });
 
     expect(res.status).toBe(201);
     expect(res.body.data.token).toBeDefined();
@@ -77,7 +77,7 @@ describe('POST /api/v1/auth/register', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: 'alice@example.com', password: 'password123' });
+      .send({ email: 'alice@example.com', password: 'password1234' });
 
     expect(res.body.data.user.password).toBeUndefined();
   });
@@ -87,7 +87,7 @@ describe('POST /api/v1/auth/register', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: 'alice@example.com', password: 'password123' });
+      .send({ email: 'alice@example.com', password: 'password1234' });
 
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('EMAIL_IN_USE');
@@ -96,7 +96,7 @@ describe('POST /api/v1/auth/register', () => {
   it('returns 400 for an invalid email', async () => {
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: 'not-an-email', password: 'password123' });
+      .send({ email: 'not-an-email', password: 'password1234' });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
@@ -114,7 +114,7 @@ describe('POST /api/v1/auth/register', () => {
   it('returns 400 when email is missing', async () => {
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ password: 'password123' });
+      .send({ password: 'password1234' });
 
     expect(res.status).toBe(400);
   });
@@ -127,7 +127,7 @@ describe('POST /api/v1/auth/register', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: 'Alice@EXAMPLE.COM', password: 'password123' });
+      .send({ email: 'Alice@EXAMPLE.COM', password: 'password1234' });
 
     expect(res.status).toBe(201);
     expect(res.body.data.user.email).toBe('alice@example.com');
@@ -139,7 +139,7 @@ describe('POST /api/v1/auth/register', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/register')
-      .send({ email: 'alice@example.com', password: 'password123' });
+      .send({ email: 'alice@example.com', password: 'password1234' });
 
     const payload = jwt.verify(res.body.data.token, process.env.JWT_SECRET);
     expect(payload.sub).toBe(TEST_USER.id);
@@ -161,7 +161,7 @@ describe('POST /api/v1/auth/login', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'alice@example.com', password: 'password123' });
+      .send({ email: 'alice@example.com', password: 'password1234' });
 
     expect(res.status).toBe(200);
     expect(res.body.data.token).toBeDefined();
@@ -173,7 +173,7 @@ describe('POST /api/v1/auth/login', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'alice@example.com', password: 'password123' });
+      .send({ email: 'alice@example.com', password: 'password1234' });
 
     expect(res.body.data.user.password).toBeUndefined();
   });
@@ -194,7 +194,7 @@ describe('POST /api/v1/auth/login', () => {
 
     const res = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'ghost@example.com', password: 'password123' });
+      .send({ email: 'ghost@example.com', password: 'password1234' });
 
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe('INVALID_CREDENTIALS');
@@ -209,7 +209,7 @@ describe('POST /api/v1/auth/login', () => {
     mockDb.user.findUnique.mockResolvedValue(null);
     const missingUserRes = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: 'ghost@example.com', password: 'password123' });
+      .send({ email: 'ghost@example.com', password: 'password1234' });
 
     expect(wrongPasswordRes.body.error.message).toBe(missingUserRes.body.error.message);
   });
@@ -217,7 +217,7 @@ describe('POST /api/v1/auth/login', () => {
   it('returns 400 for missing email', async () => {
     const res = await request(app)
       .post('/api/v1/auth/login')
-      .send({ password: 'password123' });
+      .send({ password: 'password1234' });
 
     expect(res.status).toBe(400);
   });
@@ -277,7 +277,7 @@ describe('Auth middleware (requireAuth)', () => {
   });
 
   it('allows access with a valid token', async () => {
-    const validToken = jwt.sign({ sub: 'user-123' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const validToken = jwt.sign({ sub: 'user-123' }, process.env.JWT_SECRET, { expiresIn: '15m' });
 
     const res = await request(app)
       .get('/api/v1/monitors')
@@ -301,7 +301,7 @@ describe('POST /api/v1/auth/logout', () => {
   });
 
   it('revokes the current token and prevents subsequent access', async () => {
-    const token = jwt.sign({ sub: TEST_USER.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const token = jwt.sign({ sub: TEST_USER.id }, process.env.JWT_SECRET, { expiresIn: '15m' });
 
     // 1. Can access protected route before logout
     const preRes = await request(app)
@@ -344,7 +344,7 @@ describe('GET /api/v1/auth/me', () => {
 
   it('returns sanitized profile of the authenticated user', async () => {
     mockDb.user.findUnique.mockResolvedValue(TEST_USER);
-    const token = jwt.sign({ sub: TEST_USER.id }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const token = jwt.sign({ sub: TEST_USER.id }, process.env.JWT_SECRET, { expiresIn: '15m' });
 
     const res = await request(app)
       .get('/api/v1/auth/me')
@@ -358,7 +358,7 @@ describe('GET /api/v1/auth/me', () => {
 
   it('returns 404 when user does not exist in DB', async () => {
     mockDb.user.findUnique.mockResolvedValue(null);
-    const token = jwt.sign({ sub: 'ghost-user' }, process.env.JWT_SECRET, { expiresIn: '1h' });
+    const token = jwt.sign({ sub: 'ghost-user' }, process.env.JWT_SECRET, { expiresIn: '15m' });
 
     const res = await request(app)
       .get('/api/v1/auth/me')
@@ -378,7 +378,7 @@ describe('Resource Authorization & Isolation across users', () => {
   let app;
   let mockDb;
 
-  const USER_A_TOKEN = `Bearer ${jwt.sign({ sub: 'user-a' }, process.env.JWT_SECRET, { expiresIn: '1h' })}`;
+  const USER_A_TOKEN = `Bearer ${jwt.sign({ sub: 'user-a' }, process.env.JWT_SECRET, { expiresIn: '15m' })}`;
   const USER_B_MONITOR_ID = 'mon-user-b';
 
   beforeEach(() => {

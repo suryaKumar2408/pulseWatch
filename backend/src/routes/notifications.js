@@ -6,6 +6,7 @@ const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { listNotificationsSchema } = require('../lib/validators/notification');
 const { retryNotification } = require('../notifications/notificationService');
+const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 
 const router = Router();
 
@@ -14,7 +15,7 @@ router.use(requireAuth);
 // ── GET /api/v1/notifications ─────────────────────────────────────────────────
 // Returns notifications across all monitors belonging to the authenticated user
 
-router.get('/', async (req, res) => {
+router.get('/', validateRequest({ query: listNotificationsSchema }), async (req, res) => {
   const { page, limit, status, event, order } = listNotificationsSchema.parse(req.query);
 
   const db = getDb();
@@ -61,7 +62,7 @@ router.get('/', async (req, res) => {
 // ── POST /api/v1/notifications/:id/retry ──────────────────────────────────────
 // Re-triggers delivery for a failed notification
 
-router.post('/:id/retry', async (req, res) => {
+router.post('/:id/retry', validateRequest({ params: idParamsSchema }), async (req, res) => {
   const db = getDb();
 
   const notification = await db.notification.findUnique({

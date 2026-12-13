@@ -13,6 +13,7 @@ const { listNotificationsSchema } = require('../lib/validators/notification');
 const { analyticsQuerySchema } = require('../lib/validators/analytics');
 const { getMonitorAnalytics } = require('../analytics/analyticsService');
 const { validateUrlSsrf } = require('../lib/ssrf');
+const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 
 const router = Router();
 
@@ -52,7 +53,7 @@ async function requireMonitorOwnership(db, monitorId, userId) {
 
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
-router.post('/', async (req, res) => {
+router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res) => {
   const data = createMonitorSchema.parse(req.body);
 
   await assertUrlSafe(data.url);
@@ -72,7 +73,7 @@ router.post('/', async (req, res) => {
 
 // ── GET /api/v1/monitors ──────────────────────────────────────────────────────
 
-router.get('/', async (req, res) => {
+router.get('/', validateRequest({ query: listMonitorsSchema }), async (req, res) => {
   const { page, limit, status, enabled, sort, order } = listMonitorsSchema.parse(req.query);
 
   const where = { userId: req.user.id };
@@ -105,7 +106,7 @@ router.get('/', async (req, res) => {
 
 // ── GET /api/v1/monitors/:id ──────────────────────────────────────────────────
 
-router.get('/:id', async (req, res) => {
+router.get('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
   const db = getDb();
   const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id);
   return res.json({ data: monitor });
@@ -157,12 +158,12 @@ async function handleGetChecks(req, res) {
   });
 }
 
-router.get('/:id/checks', handleGetChecks);
-router.get('/:id/history', handleGetChecks);
+router.get('/:id/checks', validateRequest({ params: idParamsSchema, query: listChecksSchema }), handleGetChecks);
+router.get('/:id/history', validateRequest({ params: idParamsSchema, query: listChecksSchema }), handleGetChecks);
 
 // ── GET /api/v1/monitors/:id/incidents ────────────────────────────────────────
 
-router.get('/:id/incidents', async (req, res) => {
+router.get('/:id/incidents', validateRequest({ params: idParamsSchema, query: listIncidentsSchema }), async (req, res) => {
   const { page, limit, status, order } = listIncidentsSchema.parse(req.query);
 
   const db = getDb();
@@ -202,7 +203,7 @@ router.get('/:id/incidents', async (req, res) => {
 
 // ── GET /api/v1/monitors/:id/notifications ────────────────────────────────────
 
-router.get('/:id/notifications', async (req, res) => {
+router.get('/:id/notifications', validateRequest({ params: idParamsSchema, query: listNotificationsSchema }), async (req, res) => {
   const { page, limit, status, event, order } = listNotificationsSchema.parse(req.query);
 
   const db = getDb();
@@ -241,7 +242,7 @@ router.get('/:id/notifications', async (req, res) => {
 
 // ── GET /api/v1/monitors/:id/analytics ────────────────────────────────────────
 
-router.get('/:id/analytics', async (req, res) => {
+router.get('/:id/analytics', validateRequest({ params: idParamsSchema, query: analyticsQuerySchema }), async (req, res) => {
   const { period, from, to } = analyticsQuerySchema.parse(req.query);
 
   const db = getDb();
@@ -262,7 +263,7 @@ router.get('/:id/analytics', async (req, res) => {
 
 // ── PATCH /api/v1/monitors/:id ────────────────────────────────────────────────
 
-router.patch('/:id', async (req, res) => {
+router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonitorSchema }), async (req, res) => {
   const data = updateMonitorSchema.parse(req.body);
 
   // Validate new URL if being changed
@@ -298,7 +299,7 @@ router.patch('/:id', async (req, res) => {
 
 // ── DELETE /api/v1/monitors/:id ───────────────────────────────────────────────
 
-router.delete('/:id', async (req, res) => {
+router.delete('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
   const db = getDb();
 
   // Ownership check before deletion

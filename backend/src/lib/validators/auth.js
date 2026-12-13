@@ -10,9 +10,9 @@ const registerSchema = z.object({
     .trim(),
   password: z
     .string({ required_error: 'Password is required' })
-    .min(8, 'Password must be at least 8 characters')
-    .max(72, 'Password must be at most 72 characters'), // bcrypt hard limit
-});
+    .min(12, 'Password must be at least 12 characters')
+    .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must be at most 72 bytes'),
+}).strict();
 
 const loginSchema = z.object({
   email: z
@@ -20,7 +20,10 @@ const loginSchema = z.object({
     .email('Must be a valid email address')
     .toLowerCase()
     .trim(),
-  password: z.string({ required_error: 'Password is required' }).min(1, 'Password is required'),
-});
+  password: z
+    .string({ required_error: 'Password is required' })
+    .min(1, 'Password is required')
+    .refine((value) => Buffer.byteLength(value, 'utf8') <= 72, 'Password must be at most 72 bytes'),
+}).strict();
 
 module.exports = { registerSchema, loginSchema };

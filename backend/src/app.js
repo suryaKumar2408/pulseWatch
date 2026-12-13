@@ -13,7 +13,7 @@ const config = require('./config');
 const logger = require('./lib/logger');
 const requestIdMiddleware = require('./middleware/requestId');
 const { globalRateLimiter } = require('./middleware/rateLimiter');
-const { errorHandler } = require('./middleware/errorHandler');
+const { errorHandler, createError } = require('./middleware/errorHandler');
 
 const healthRouter    = require('./routes/health');
 const authRouter      = require('./routes/auth');
@@ -28,6 +28,27 @@ const analyticsRouter     = require('./routes/analytics');
  */
 function createApp() {
   const app = express();
+
+  // Assign IDs before any middleware can reject a request.
+  app.use(requestIdMiddleware);
+
+  // Log every request with its ID, including middleware rejections.
+  app.use(
+    pinoHttp({
+      logger,
+      genReqId: (req) => req.id,
+      redact: ['req.headers.authorization', 'req.headers.cookie'],
+      autoLogging: {
+        ignore: (req) =>
+          config.NODE_ENV === 'production' && req.url === '/api/health',
+      },
+      customLogLevel: (_req, res) => {
+        if (res.statusCode >= 500) return 'error';
+        if (res.statusCode >= 400) return 'warn';
+        return 'info';
+      },
+    })
+  );
 
   // ── Security headers ────────────────────────────────────────────────────
   app.use(
@@ -56,42 +77,18 @@ function createApp() {
   );
 
   // ── CORS ────────────────────────────────────────────────────────────────
-  const allowedOrigins = config.CORS_ORIGIN.split(',').map((o) => o.trim());
+  const allowedOrigins = config.CORS_ORIGIN.split(',').map((origin) => origin.trim());
   app.use(
     cors({
       origin: (origin, callback) => {
-        // Allow requests with no origin (e.g. mobile apps, curl, Postman)
+        // Requests without an Origin header are not browser cross-origin requests.
         if (!origin) return callback(null, true);
         if (allowedOrigins.includes(origin)) return callback(null, true);
-        callback(new Error(`CORS: origin '${origin}' not allowed`));
+        callback(createError('Origin is not allowed', 403, 'CORS_ORIGIN_DENIED'));
       },
       credentials: true,
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
       allowedHeaders: ['Content-Type', 'Authorization', 'X-Request-Id'],
-    })
-  );
-
-  // ── Request ID ──────────────────────────────────────────────────────────
-  app.use(requestIdMiddleware);
-
-  // ── HTTP request logging ────────────────────────────────────────────────
-  app.use(
-    pinoHttp({
-      logger,
-      // Attach request ID to each log line
-      genReqId: (req) => req.id,
-      // Redact Authorization header values from request logs
-      redact: ['req.headers.authorization', 'req.headers.cookie'],
-      // Skip health check logging in production to reduce noise
-      autoLogging: {
-        ignore: (req) =>
-          config.NODE_ENV === 'production' && req.url === '/api/health',
-      },
-      customLogLevel: (_req, res) => {
-        if (res.statusCode >= 500) return 'error';
-        if (res.statusCode >= 400) return 'warn';
-        return 'info';
-      },
     })
   );
 

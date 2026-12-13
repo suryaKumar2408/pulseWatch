@@ -34,7 +34,7 @@ const USER_ID   = 'user-abc-001';
 const OTHER_UID = 'user-abc-002';
 
 function makeToken(userId = USER_ID) {
-  return jwt.sign({ sub: userId }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  return jwt.sign({ sub: userId }, process.env.JWT_SECRET, { expiresIn: '15m' });
 }
 
 const AUTH_HEADER = `Bearer ${makeToken()}`;
@@ -449,7 +449,7 @@ describe('PATCH /api/v1/monitors/:id', () => {
     mockDb.monitor.findFirst.mockResolvedValue(MONITOR_FIXTURE);
     mockDb.monitor.update.mockResolvedValue(MONITOR_FIXTURE);
 
-    await request(app)
+    const response = await request(app)
       .patch(`/api/v1/monitors/${MONITOR_FIXTURE.id}`)
       .set('Authorization', AUTH_HEADER)
       .send({
@@ -459,10 +459,9 @@ describe('PATCH /api/v1/monitors/:id', () => {
         lastResponseTimeMs: 1,
       });
 
-    const [updateArg] = mockDb.monitor.update.mock.calls[0];
-    expect(updateArg.data.status).toBeUndefined();
-    expect(updateArg.data.consecutiveFailures).toBeUndefined();
-    expect(updateArg.data.lastResponseTimeMs).toBeUndefined();
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(mockDb.monitor.update).not.toHaveBeenCalled();
   });
 
   it('returns 404 when the monitor does not belong to the authenticated user', async () => {

@@ -42,13 +42,33 @@ function errorHandler(err, req, res, next) {
     });
   }
 
-  // ── Known application error (set err.statusCode to expose to client) ──────
-  if (err.statusCode) {
+  if (err.type === 'entity.too.large' || err.code === 'entity.too.large' || err.status === 413) {
+    return res.status(413).json({
+      error: {
+        code: 'PAYLOAD_TOO_LARGE',
+        message: 'Request body exceeds the allowed size',
+      },
+      requestId,
+    });
+  }
+
+  if (err.type === 'entity.parse.failed' || err.code === 'entity.parse.failed' || err.status === 400) {
+    return res.status(400).json({
+      error: {
+        code: 'INVALID_REQUEST',
+        message: 'Request could not be parsed',
+      },
+      requestId,
+    });
+  }
+
+  // Only application errors created here have client-safe messages.
+  if (err.isSafeToExpose && err.statusCode) {
     logger.warn({ requestId, code: err.code, message: err.message }, 'Application error');
 
     return res.status(err.statusCode).json({
       error: {
-        code: err.code || 'APPLICATION_ERROR',
+        code: err.code,
         message: err.message,
       },
       requestId,
@@ -77,6 +97,7 @@ function createError(message, statusCode = 500, code = 'APPLICATION_ERROR') {
   const err = new Error(message);
   err.statusCode = statusCode;
   err.code = code;
+  err.isSafeToExpose = true;
   return err;
 }
 

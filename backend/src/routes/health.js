@@ -3,6 +3,7 @@
 const { Router } = require('express');
 const { pingDb } = require('../lib/db');
 const { pingRedis } = require('../lib/redis');
+const { validateRequest } = require('../middleware/validateRequest');
 
 const router = Router();
 
@@ -10,7 +11,7 @@ const router = Router();
  * GET /api/health/live
  * Liveness probe: returns 200 as long as the Express process is running.
  */
-router.get('/live', (_req, res) => {
+router.get('/live', validateRequest(), (_req, res) => {
   return res.status(200).json({
     status: 'ok',
     timestamp: new Date().toISOString(),
@@ -21,7 +22,7 @@ router.get('/live', (_req, res) => {
  * GET /api/health/ready
  * Readiness probe: returns 200 if dependencies (database, Redis) are ready for traffic, 503 otherwise.
  */
-router.get('/ready', async (_req, res) => {
+router.get('/ready', validateRequest(), async (_req, res) => {
   const [dbOk, redisOk] = await Promise.all([pingDb(), pingRedis()]);
   const ready = dbOk && redisOk;
 
@@ -37,7 +38,7 @@ router.get('/ready', async (_req, res) => {
  * GET /api/health
  * Full diagnostic health check.
  */
-router.get('/', async (req, res) => {
+router.get('/', validateRequest(), async (req, res) => {
   const [dbOk, redisOk] = await Promise.all([pingDb(), pingRedis()]);
 
   const healthy = dbOk && redisOk;

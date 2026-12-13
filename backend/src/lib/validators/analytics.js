@@ -22,7 +22,7 @@ const analyticsQuerySchema = z.object({
     .string()
     .datetime({ offset: true, message: 'to must be a valid ISO-8601 datetime' })
     .optional(),
-}).refine(
+}).strict().refine(
   (data) => {
     if (data.from && data.to) {
       return new Date(data.from) < new Date(data.to);

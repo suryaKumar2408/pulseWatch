@@ -1,45 +1,90 @@
 'use strict';
 
-const rateLimit = require('express-rate-limit');
+const crypto = require('crypto');
 const config = require('../config');
+const { getRedis } = require('../lib/redis');
+const logger = require('../lib/logger');
+const { createError } = require('./errorHandler');
 
-/**
- * Global rate limiter applied to all API routes.
- *
- * Uses a simple in-memory store for Stage 1.
- * In later stages this will be swapped for a Redis-backed store
- * (rate-limit-redis) to support multi-process deployments.
- */
-const globalRateLimiter = rateLimit({
+const INCREMENT_WITH_TTL = [
+  "local count = redis.call('INCR', KEYS[1])",
+  "if count == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end",
+  'return {count, redis.call(\'PTTL\', KEYS[1])}',
+].join('\n');
+
+function createRedisRateLimiter({
+  keyPrefix,
+  windowMs,
+  max,
+  keyGenerator,
+  getRedisClient = getRedis,
+}) {
+  return async function redisRateLimiter(req, res, next) {
+    try {
+      const keyValue = keyGenerator(req);
+      const keyHash = crypto.createHash('sha256').update(String(keyValue)).digest('hex');
+      const redisKey = `rate-limit:${keyPrefix}:${keyHash}`;
+      const result = await getRedisClient().eval(INCREMENT_WITH_TTL, 1, redisKey, windowMs);
+      const count = Number(Array.isArray(result) ? result[0] : result);
+      const remainingMs = Number(Array.isArray(result) ? result[1] : windowMs);
+      if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(remainingMs) || remainingMs < 0) {
+        throw new Error('Invalid Redis rate-limit response');
+      }
+      const remaining = Math.max(0, max - count);
+
+      res.setHeader('RateLimit-Limit', String(max));
+      res.setHeader('RateLimit-Remaining', String(remaining));
+      res.setHeader('RateLimit-Reset', String(Math.ceil(remainingMs / 1000)));
+
+      if (count > max) {
+        res.setHeader('Retry-After', String(Math.max(1, Math.ceil(remainingMs / 1000))));
+        return res.status(429).json({
+          error: {
+            code: 'RATE_LIMIT_EXCEEDED',
+            message: 'Too many requests, please try again later',
+          },
+        });
+      }
+
+      return next();
+    } catch (err) {
+      logger.error({ errorType: err?.name || 'UnknownError' }, 'Redis rate limit check failed');
+      return next(createError('Rate limiting is temporarily unavailable', 503, 'RATE_LIMIT_UNAVAILABLE'));
+    }
+  };
+}
+
+function skipDuringTests(limiter) {
+  return function testAwareRateLimiter(req, res, next) {
+    if (config.NODE_ENV === 'test') return next();
+    return limiter(req, res, next);
+  };
+}
+
+const globalRateLimiter = skipDuringTests(createRedisRateLimiter({
+  keyPrefix: 'api-ip',
   windowMs: config.RATE_LIMIT_WINDOW_MS,
   max: config.RATE_LIMIT_MAX,
-  standardHeaders: true,   // Return rate limit info in RateLimit-* headers
-  legacyHeaders: false,    // Disable X-RateLimit-* headers
-  message: {
-    error: {
-      code: 'RATE_LIMIT_EXCEEDED',
-      message: 'Too many requests, please try again later',
-    },
-  },
-  // Skip rate limiting in test environment
-  skip: () => config.NODE_ENV === 'test',
-});
+  keyGenerator: (req) => req.ip,
+}));
 
-/**
- * Stricter limiter for auth endpoints to slow brute-force attempts.
- */
-const authRateLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: {
-    error: {
-      code: 'RATE_LIMIT_EXCEEDED',
-      message: 'Too many authentication attempts, please try again later',
-    },
-  },
-  skip: () => config.NODE_ENV === 'test',
-});
+const authRateLimiter = [
+  skipDuringTests(createRedisRateLimiter({
+    keyPrefix: 'auth-ip',
+    windowMs: 15 * 60 * 1000,
+    max: 20,
+    keyGenerator: (req) => req.ip,
+  })),
+  skipDuringTests(createRedisRateLimiter({
+    keyPrefix: 'auth-account',
+    windowMs: 15 * 60 * 1000,
+    max: 10,
+    keyGenerator: (req) => String(req.body?.email || req.ip).trim().toLowerCase(),
+  })),
+];
 
-module.exports = { globalRateLimiter, authRateLimiter };
+module.exports = {
+  globalRateLimiter,
+  authRateLimiter,
+  createRedisRateLimiter,
+};

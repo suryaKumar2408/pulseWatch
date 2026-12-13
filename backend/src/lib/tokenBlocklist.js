@@ -5,6 +5,7 @@ const jwt = require('jsonwebtoken');
 const config = require('../config');
 const logger = require('./logger');
 const { getRedis } = require('./redis');
+const { createError } = require('../middleware/errorHandler');
 
 // In-memory fallback blocklist: Map<tokenHash, expiryTimestampMs>
 const memoryBlocklist = new Map();
@@ -21,8 +22,7 @@ function hashToken(token) {
 /**
  * Periodically cleans up expired entries from the in-memory blocklist.
  */
-function cleanupMemoryBlocklist() {
-  const now = Date.now();
+function cleanupMemoryBlocklist(now = Date.now()) {
   for (const [hash, expMs] of memoryBlocklist.entries()) {
     if (expMs <= now) {
       memoryBlocklist.delete(hash);
@@ -37,7 +37,7 @@ function cleanupMemoryBlocklist() {
  * @param {string} token
  * @returns {Promise<void>}
  */
-async function revokeToken(token) {
+async function revokeToken(token, { getRedisClient = getRedis, now = Date.now } = {}) {
   if (!token || typeof token !== 'string') return;
 
   const tokenHash = hashToken(token);
@@ -46,7 +46,7 @@ async function revokeToken(token) {
   try {
     const decoded = jwt.decode(token);
     if (decoded && decoded.exp) {
-      const remainingMs = decoded.exp * 1000 - Date.now();
+      const remainingMs = decoded.exp * 1000 - now();
       remainingSeconds = Math.max(1, Math.ceil(remainingMs / 1000));
     }
   } catch {
@@ -54,17 +54,20 @@ async function revokeToken(token) {
   }
 
   // Record in memory fallback
-  memoryBlocklist.set(tokenHash, Date.now() + remainingSeconds * 1000);
-  cleanupMemoryBlocklist();
+  memoryBlocklist.set(tokenHash, now() + remainingSeconds * 1000);
+  cleanupMemoryBlocklist(now());
 
   // Record in Redis if available
   try {
-    const redis = getRedis();
-    if (redis && typeof redis.set === 'function') {
-      await redis.set(`auth:revoked:${tokenHash}`, '1', 'EX', remainingSeconds);
-    }
+    const redis = getRedisClient();
+    if (!redis || typeof redis.set !== 'function') throw new Error('Redis SET unavailable');
+    await redis.set(`auth:revoked:${tokenHash}`, '1', 'EX', remainingSeconds);
   } catch (err) {
-    logger.debug({ err: err.message }, 'Redis token revocation set failed; retained in memory store');
+    logger.error({ errorType: err?.name || 'UnknownError' }, 'Redis token revocation write failed');
+    if (config.NODE_ENV !== 'test') {
+      throw createError('Session revocation is temporarily unavailable', 503, 'REVOCATION_UNAVAILABLE');
+    }
+    logger.debug('Redis token revocation unavailable in test; retained in memory store');
   }
 }
 
@@ -74,7 +77,7 @@ async function revokeToken(token) {
  * @param {string} token
  * @returns {Promise<boolean>}
  */
-async function isTokenRevoked(token) {
+async function isTokenRevoked(token, { getRedisClient = getRedis, now = Date.now } = {}) {
   if (!token || typeof token !== 'string') return false;
 
   const tokenHash = hashToken(token);
@@ -82,7 +85,7 @@ async function isTokenRevoked(token) {
   // Check in-memory store
   const expMs = memoryBlocklist.get(tokenHash);
   if (expMs) {
-    if (expMs > Date.now()) {
+    if (expMs > now()) {
       return true;
     }
     memoryBlocklist.delete(tokenHash);
@@ -90,16 +93,19 @@ async function isTokenRevoked(token) {
 
   // Check Redis store
   try {
-    const redis = getRedis();
-    if (redis && typeof redis.get === 'function') {
-      const result = await redis.get(`auth:revoked:${tokenHash}`);
-      if (result) {
-        memoryBlocklist.set(tokenHash, Date.now() + 300_000);
-        return true;
-      }
+    const redis = getRedisClient();
+    if (!redis || typeof redis.get !== 'function') throw new Error('Redis GET unavailable');
+    const result = await redis.get(`auth:revoked:${tokenHash}`);
+    if (result) {
+      memoryBlocklist.set(tokenHash, now() + 300_000);
+      return true;
     }
   } catch (err) {
-    logger.debug({ err: err.message }, 'Redis token check failed; fallback to memory store');
+    logger.error({ errorType: err?.name || 'UnknownError' }, 'Redis token revocation check failed');
+    if (config.NODE_ENV !== 'test') {
+      throw createError('Session revocation checks are temporarily unavailable', 503, 'REVOCATION_UNAVAILABLE');
+    }
+    logger.debug('Redis token check unavailable in test; using memory store');
   }
 
   return false;

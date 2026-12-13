@@ -4,6 +4,7 @@ const { Router } = require('express');
 const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { listIncidentsSchema } = require('../lib/validators/incident');
+const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 
 const router = Router();
 
@@ -12,7 +13,7 @@ router.use(requireAuth);
 // ── GET /api/v1/incidents ─────────────────────────────────────────────────────
 // Returns incidents across all monitors belonging to the authenticated user
 
-router.get('/', async (req, res) => {
+router.get('/', validateRequest({ query: listIncidentsSchema }), async (req, res) => {
   const { page, limit, status, monitorId, order } = listIncidentsSchema.parse(req.query);
 
   const db = getDb();
@@ -62,7 +63,7 @@ router.get('/', async (req, res) => {
   });
   
   // ── GET /api/v1/incidents/:id ──────────────────────────────────────────────────
-  router.get('/:id', async (req, res) => {
+  router.get('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
   const db = getDb();
   const incident = await db.incident.findFirst({
     where: { id: req.params.id, userId: req.user.id },

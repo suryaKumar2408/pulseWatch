@@ -12,6 +12,7 @@ const { createError } = require('../middleware/errorHandler');
 const { requireAuth } = require('../middleware/auth');
 const { authRateLimiter } = require('../middleware/rateLimiter');
 const { revokeToken } = require('../lib/tokenBlocklist');
+const { validateRequest } = require('../middleware/validateRequest');
 
 const router = Router();
 
@@ -22,12 +23,20 @@ const router = Router();
  * when the email does not exist, preventing user-enumeration via timing.
  * This is intentionally public — it guards against timing analysis, not secrecy.
  */
-const TIMING_SAFE_DUMMY_HASH = '$2a$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ012345';
+const TIMING_SAFE_DUMMY_HASH = bcrypt.hashSync(
+  'pulsewatch-dummy-login-password',
+  config.BCRYPT_ROUNDS,
+);
 
 function signToken(userId) {
   return jwt.sign({ sub: userId }, config.JWT_SECRET, {
     expiresIn: config.JWT_EXPIRES_IN,
   });
+}
+
+function isSupportedBcryptHash(hash) {
+  return typeof hash === 'string'
+    && /^\$2[aby]\$(?:0[4-9]|[12]\d|3[01])\$[./A-Za-z0-9]{53}$/.test(hash);
 }
 
 function sanitizeUser(user) {
@@ -38,7 +47,7 @@ function sanitizeUser(user) {
 
 // ── POST /api/v1/auth/register ────────────────────────────────────────────────
 
-router.post('/register', authRateLimiter, async (req, res) => {
+router.post('/register', authRateLimiter, validateRequest({ body: registerSchema }), async (req, res) => {
   const { email, password } = registerSchema.parse(req.body);
 
   const db = getDb();
@@ -69,7 +78,7 @@ router.post('/register', authRateLimiter, async (req, res) => {
 
 // ── POST /api/v1/auth/login ───────────────────────────────────────────────────
 
-router.post('/login', authRateLimiter, async (req, res) => {
+router.post('/login', authRateLimiter, validateRequest({ body: loginSchema }), async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
 
   const db = getDb();
@@ -77,17 +86,21 @@ router.post('/login', authRateLimiter, async (req, res) => {
 
   // Always run bcrypt even when the user doesn't exist to prevent timing attacks.
   // Using a dummy hash ensures the work factor is consistent.
-  const hash = user?.password ?? TIMING_SAFE_DUMMY_HASH;
-  let passwordMatches;
-  try {
-    passwordMatches = await bcrypt.compare(password, hash);
-  } catch {
-    passwordMatches = false;
-  }
+  const storedHashIsValid = isSupportedBcryptHash(user?.password);
+  const hash = storedHashIsValid ? user.password : TIMING_SAFE_DUMMY_HASH;
+  const passwordMatches = await bcrypt.compare(password, hash);
 
-  if (!user || !passwordMatches) {
+  if (!user || !storedHashIsValid || !passwordMatches) {
     // Same message regardless of which check failed — prevents user enumeration
     throw createError('Invalid email or password', 401, 'INVALID_CREDENTIALS');
+  }
+
+  if (bcrypt.getRounds(hash) < config.BCRYPT_ROUNDS) {
+    const upgradedHash = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
+    await db.user.update({
+      where: { id: user.id },
+      data: { password: upgradedHash },
+    });
   }
 
   const token = signToken(user.id);
@@ -105,7 +118,7 @@ router.post('/login', authRateLimiter, async (req, res) => {
 // ── POST /api/v1/auth/logout ──────────────────────────────────────────────────
 // Invalidates the current session token
 
-router.post('/logout', requireAuth, async (req, res) => {
+router.post('/logout', requireAuth, validateRequest(), async (req, res) => {
   if (req.token) {
     await revokeToken(req.token);
   }
@@ -120,7 +133,7 @@ router.post('/logout', requireAuth, async (req, res) => {
 // ── GET /api/v1/auth/me ───────────────────────────────────────────────────────
 // Returns profile of the currently authenticated user
 
-router.get('/me', requireAuth, async (req, res) => {
+router.get('/me', requireAuth, validateRequest(), async (req, res) => {
   const db = getDb();
   const user = await db.user.findUnique({
     where: { id: req.user.id },
