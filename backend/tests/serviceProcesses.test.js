@@ -32,6 +32,10 @@ describe('background service process shutdown', () => {
         start: () => calls.push('start'),
         stop: async () => calls.push('scheduler'),
       }),
+      createReportScheduler: () => ({
+        start: () => calls.push('report-start'),
+        stop: async () => calls.push('reports'),
+      }),
       closeQueue: async () => calls.push('queue'),
       disconnectDb: async () => calls.push('database'),
       disconnectRedis: async () => calls.push('redis'),
@@ -40,7 +44,7 @@ describe('background service process shutdown', () => {
 
     await runtime.shutdown('SIGTERM');
 
-    expect(calls).toEqual(['start', 'scheduler', 'queue', 'database', 'redis']);
+    expect(calls).toEqual(['start', 'report-start', 'scheduler', 'reports', 'queue', 'database', 'redis']);
   });
 
   it('continues closing resources if an earlier shutdown task fails', async () => {

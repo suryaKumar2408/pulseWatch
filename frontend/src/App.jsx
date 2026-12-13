@@ -9,6 +9,7 @@ import Monitors from './pages/Monitors';
 import MonitorDetail from './pages/MonitorDetail';
 import Incidents from './pages/Incidents';
 import Analytics from './pages/Analytics';
+import MonthlyReports from './pages/MonthlyReports';
 import Settings from './pages/Settings';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -36,6 +37,7 @@ export default function App() {
               <Route path="/monitors/:id" element={<MonitorDetail />} />
               <Route path="/incidents" element={<Incidents />} />
               <Route path="/analytics" element={<Analytics />} />
+              <Route path="/reports" element={<MonthlyReports />} />
               <Route path="/settings" element={<Settings />} />
             </Route>
           </Route>

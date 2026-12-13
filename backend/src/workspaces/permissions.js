@@ -6,6 +6,7 @@ const WORKSPACE_PERMISSIONS = Object.freeze({
     'monitor:manage',
     'client:read',
     'client:manage',
+    'report:manage',
     'incident:read',
     'notification:read',
     'analytics:read',

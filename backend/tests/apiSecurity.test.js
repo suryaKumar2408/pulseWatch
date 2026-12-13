@@ -10,6 +10,7 @@ const { requireAuth } = require('../src/middleware/auth');
 const healthRouter = require('../src/routes/health');
 const authRouter = require('../src/routes/auth');
 const publicStatusRouter = require('../src/routes/publicStatus');
+const monthlyReportsRouter = require('../src/routes/monthlyReports');
 
 jest.mock('../src/lib/db', () => ({
   getDb: jest.fn(),
@@ -383,6 +384,7 @@ describe('API security baseline gaps', () => {
       ...findRouteLayers(authRouter, 'post', '/register'),
       ...findRouteLayers(authRouter, 'post', '/login'),
       ...findRouteLayers(publicStatusRouter, 'get', '/:slug'),
+      ...findRouteLayers(monthlyReportsRouter, 'get', '/unsubscribe'),
     ]);
 
     for (const router of getRegisteredRouters()) {

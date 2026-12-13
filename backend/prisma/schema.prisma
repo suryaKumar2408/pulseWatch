@@ -55,6 +55,7 @@ model Workspace {
   clients              Client[]
   statusPages          StatusPage[]
   maintenanceWindows   MaintenanceWindow[]
+  monthlyReportDeliveries MonthlyReportDelivery[]
 }
 
 model Membership {
@@ -90,20 +91,45 @@ model WorkspaceInvitation {
 // ─── Monitors ────────────────────────────────────────────────────────────────
 
 model Client {
-  id           String   @id @default(cuid())
-  workspaceId  String
-  name         String
-  contactEmail String?
-  notes        String?  @db.Text
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  workspaceId            String
+  name                   String
+  contactEmail           String?
+  notes                  String?  @db.Text
+  monthlyReportsEnabled  Boolean  @default(false)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
 
-  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  monitors  Monitor[]
-  statusPage StatusPage?
-  maintenanceWindows MaintenanceWindow[]
+  workspace              Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitors               Monitor[]
+  statusPage             StatusPage?
+  maintenanceWindows     MaintenanceWindow[]
+  monthlyReportDeliveries MonthlyReportDelivery[]
 
   @@index([workspaceId])
+}
+
+enum MonthlyReportDeliveryStatus {
+  CLAIMED
+  SENT
+  FAILED
+}
+
+model MonthlyReportDelivery {
+  id          String                     @id @default(cuid())
+  workspaceId String
+  clientId    String
+  year        Int
+  month       Int
+  status      MonthlyReportDeliveryStatus @default(CLAIMED)
+  sentAt      DateTime?
+  createdAt   DateTime                   @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client    Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, year, month])
+  @@index([workspaceId, year, month])
 }
 
 model StatusPage {
@@ -184,7 +210,6 @@ model Monitor {
   incidents     Incident[]
   notifications Notification[]
   maintenanceWindows MaintenanceWindow[]
-
   @@index([userId])
   @@index([workspaceId])
   @@index([clientId])
