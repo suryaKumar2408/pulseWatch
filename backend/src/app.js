@@ -24,6 +24,7 @@ const analyticsRouter     = require('./routes/analytics');
 const secretsRouter       = require('./routes/secrets');
 const workspacesRouter    = require('./routes/workspaces');
 const clientsRouter       = require('./routes/clients');
+const publicStatusRouter  = require('./routes/publicStatus');
 
 /**
  * Creates and configures the Express application.
@@ -116,6 +117,7 @@ function createApp() {
   app.use('/api/v1/secrets',       secretsRouter);
   app.use('/api/v1/workspaces',    workspacesRouter);
   app.use('/api/clients',          clientsRouter);
+  app.use('/api/public/status',    publicStatusRouter);
 
   // ── 404 handler ──────────────────────────────────────────────────────────
   app.use((_req, res) => {

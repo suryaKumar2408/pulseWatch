@@ -26,6 +26,12 @@ function createMockDb() {
       update: jest.fn(),
       delete: jest.fn(),
     },
+    statusPage: {
+      create: jest.fn(async ({ data }) => ({ id: 'mock-status-page-id', ...data })),
+      findFirst: jest.fn().mockResolvedValue(null),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
     membership: {
       create: jest.fn(async ({ data }) => data),
       findUnique: jest.fn(),
