@@ -269,6 +269,27 @@ describe('Stage 10: Monitoring Analytics Engine', () => {
         expect(summary.failedChecks).toBe(2);
         expect(summary.uptimePercentage).toBe(0.0);
       });
+
+      it('excludes checks and incident time covered by maintenance windows', () => {
+        const checks = [
+          { success: true, responseTimeMs: 100, checkedAt: new Date('2026-09-20T01:00:00Z') },
+          { success: false, responseTimeMs: null, checkedAt: new Date('2026-09-20T02:30:00Z') },
+        ];
+        const incidents = [{
+          startedAt: new Date('2026-09-20T02:00:00Z'),
+          resolvedAt: new Date('2026-09-20T03:00:00Z'),
+        }];
+        const maintenanceWindows = [{
+          startAt: new Date('2026-09-20T02:15:00Z'),
+          endAt: new Date('2026-09-20T02:45:00Z'),
+        }];
+
+        const summary = calculateSummary({ checks, incidents, maintenanceWindows, from, to });
+
+        expect(summary.totalChecks).toBe(1);
+        expect(summary.uptimePercentage).toBe(100);
+        expect(summary.downtimeSeconds).toBe(1800);
+      });
     });
   });
 

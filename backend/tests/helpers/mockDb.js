@@ -32,6 +32,17 @@ function createMockDb() {
       update: jest.fn(),
       delete: jest.fn(),
     },
+    maintenanceWindow: {
+      create: jest.fn(async ({ data }) => ({ id: 'mock-maintenance-window-id', ...data })),
+      findUnique: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue(null),
+      findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
+      update: jest.fn(),
+      updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      delete: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     membership: {
       create: jest.fn(async ({ data }) => data),
       findUnique: jest.fn(),

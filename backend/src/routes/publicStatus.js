@@ -6,7 +6,10 @@ const { getRedis } = require('../lib/redis');
 const { validateRequest } = require('../middleware/validateRequest');
 const { statusPageSlugParamsSchema } = require('../lib/validators/statusPage');
 const { createError } = require('../middleware/errorHandler');
-const { toPublicStatusPage } = require('../statusPages/statusPageService');
+const {
+  UPTIME_WINDOW_MS,
+  toPublicStatusPage,
+} = require('../statusPages/statusPageService');
 
 const router = Router();
 const CACHE_TTL_SECONDS = 30;
@@ -20,6 +23,7 @@ router.get('/:slug', validateRequest({ params: statusPageSlugParamsSchema }), as
   }
 
   const now = new Date();
+  const uptimeStart = new Date(now.getTime() - UPTIME_WINDOW_MS);
   const page = await getDb().statusPage.findFirst({
     where: { slug: req.params.slug, published: true },
     select: {
@@ -27,12 +31,37 @@ router.get('/:slug', validateRequest({ params: statusPageSlugParamsSchema }), as
       accentColor: true,
       client: {
         select: {
+          maintenanceWindows: {
+            where: {
+              startAt: { lte: now },
+              endAt: { gt: uptimeStart },
+            },
+            select: {
+              startAt: true,
+              endAt: true,
+              timezone: true,
+              reason: true,
+            },
+          },
           monitors: {
             select: {
+              id: true,
               name: true,
               status: true,
+              maintenanceWindows: {
+                where: {
+                  startAt: { lte: now },
+                  endAt: { gt: uptimeStart },
+                },
+                select: {
+                  startAt: true,
+                  endAt: true,
+                  timezone: true,
+                  reason: true,
+                },
+              },
               checkResults: {
-                where: { checkedAt: { gte: new Date(now.getTime() - 90 * 24 * 60 * 60 * 1000) } },
+                where: { checkedAt: { gte: uptimeStart } },
                 select: { success: true, checkedAt: true },
               },
               incidents: {

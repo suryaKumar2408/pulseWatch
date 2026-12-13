@@ -196,6 +196,61 @@ describe('Background Health Check Processing & Worker', () => {
       );
     });
 
+    it('suppresses state-change notifications while the state manager reports maintenance', async () => {
+      mockDb.monitor.findUnique.mockResolvedValue(ACTIVE_MONITOR);
+      mockProcessCheckResult.mockResolvedValue({
+        monitor: ACTIVE_MONITOR,
+        previousStatus: MonitorStatus.UP,
+        currentStatus: MonitorStatus.DOWN,
+        transition: { from: MonitorStatus.UP, to: MonitorStatus.DOWN, timestamp: new Date() },
+        hasTransition: true,
+        underMaintenance: true,
+      });
+      const notifier = jest.fn();
+
+      await processMonitorCheckJob(
+        { data: { monitorId: MONITOR_ID }, id: 'job-maintenance' },
+        {
+          db: mockDb,
+          checkMonitor: mockCheckMonitor,
+          processCheckResult: mockProcessCheckResult,
+          dispatchStateChangeNotification: notifier,
+        },
+      );
+
+      expect(notifier).not.toHaveBeenCalled();
+    });
+
+    it('dispatches the deferred outage notification when maintenance ends with the monitor down', async () => {
+      mockDb.monitor.findUnique.mockResolvedValue(ACTIVE_MONITOR);
+      const maintenanceEnd = new Date('2026-03-01T13:00:00Z');
+      mockProcessCheckResult.mockResolvedValue({
+        monitor: ACTIVE_MONITOR,
+        previousStatus: MonitorStatus.DOWN,
+        currentStatus: MonitorStatus.DOWN,
+        transition: null,
+        hasTransition: false,
+        maintenanceOutage: {
+          transition: { from: MonitorStatus.UP, to: MonitorStatus.DOWN, timestamp: maintenanceEnd },
+        },
+      });
+      const notifier = jest.fn().mockResolvedValue({ delivered: true });
+
+      await processMonitorCheckJob(
+        { data: { monitorId: MONITOR_ID }, id: 'job-after-maintenance' },
+        {
+          db: mockDb,
+          checkMonitor: mockCheckMonitor,
+          processCheckResult: mockProcessCheckResult,
+          dispatchStateChangeNotification: notifier,
+        },
+      );
+
+      expect(notifier).toHaveBeenCalledWith(expect.objectContaining({
+        transition: expect.objectContaining({ to: MonitorStatus.DOWN, timestamp: maintenanceEnd }),
+      }));
+    });
+
     it('decrypts a monitor auth token only for the worker check and passes it as a masked value', async () => {
       const { createVault, SecretString } = require('../src/lib/secretVault');
       const vault = createVault({

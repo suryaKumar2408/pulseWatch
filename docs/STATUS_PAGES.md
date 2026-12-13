@@ -19,8 +19,11 @@ responses contain only the title, accent color, overall status, monitor display
 names and statuses, each monitor's 90 UTC daily uptime values, and incident
 titles, statuses, and start/resolution times for the preceding 30 days. A day
 without checks has a `null` uptime percentage; otherwise uptime is calculated
-from checks recorded during that UTC day, including incomplete days. The response
-is cached in Redis for 30 seconds.
+from checks recorded during that UTC day, excluding checks during maintenance
+windows, including incomplete days. A monitor under an active monitor- or
+client-level maintenance window has status `MAINTENANCE` and a `maintenance`
+object with its time range, timezone, and optional reason. The response is
+cached in Redis for 30 seconds.
 
 Public responses never include monitor URLs, internal IDs, support email,
 workspace/client/user data, failure hints, response snippets, or incident causes.

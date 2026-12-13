@@ -142,16 +142,17 @@ async function processMonitorCheckJob(job, dependencies = {}) {
   let notificationOutcome = null;
   const outageTransition = stateOutcome.hasTransition
     && (stateOutcome.transition?.to === 'DOWN' || stateOutcome.transition?.from === 'DOWN');
+  const outageAfterMaintenance = Boolean(stateOutcome.maintenanceOutage);
   const degradedRecovery = stateOutcome.hasTransition
     && stateOutcome.transition?.from === 'DEGRADED'
     && stateOutcome.transition?.to === 'UP'
     && stateOutcome.degradedRecovery;
-  if (outageTransition || degradedRecovery || stateOutcome.degradedAlert) {
+  if (!stateOutcome.underMaintenance && (outageTransition || outageAfterMaintenance || degradedRecovery || stateOutcome.degradedAlert)) {
     const notifyFn = dependencies.dispatchStateChangeNotification ?? dispatchStateChangeNotification;
     try {
       notificationOutcome = await notifyFn({
         monitor:     stateOutcome.monitor ?? monitor,
-        transition:  stateOutcome.transition ?? {
+        transition:  stateOutcome.transition ?? stateOutcome.maintenanceOutage?.transition ?? {
           from: 'DEGRADED',
           to: 'DEGRADED',
           timestamp: checkResult.checkedAt ?? new Date(),
@@ -177,6 +178,7 @@ async function processMonitorCheckJob(job, dependencies = {}) {
     getCertificateInfo: dependencies.getCertificateInfo,
     dispatchCertificateNotification: dependencies.dispatchCertificateNotification,
     registry: dependencies.registry,
+    suppressNotifications: Boolean(stateOutcome.underMaintenance),
   });
 
   logger.debug(

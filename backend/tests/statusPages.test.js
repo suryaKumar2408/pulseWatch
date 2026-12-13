@@ -8,7 +8,7 @@ const {
   createStatusPageSchema,
   RESERVED_STATUS_PAGE_SLUGS,
 } = require('../src/lib/validators/statusPage');
-const { buildDailyUptime } = require('../src/statusPages/statusPageService');
+const { buildDailyUptime, toPublicStatusPage } = require('../src/statusPages/statusPageService');
 
 jest.mock('../src/lib/db', () => ({
   getDb: jest.fn(),
@@ -60,6 +60,47 @@ describe('status page validation and uptime', () => {
       date: '2026-12-13',
       uptimePercentage: null,
     });
+  });
+
+  it('shows active maintenance publicly and excludes its check results from daily uptime', () => {
+    const maintenanceWindow = {
+      startAt: new Date('2026-12-13T00:00:00.000Z'),
+      endAt: new Date('2026-12-13T06:00:00.000Z'),
+      timezone: 'Asia/Kolkata',
+      reason: 'Planned database upgrade',
+    };
+    const activeWindow = {
+      startAt: new Date('2026-12-13T11:00:00.000Z'),
+      endAt: new Date('2026-12-13T13:00:00.000Z'),
+      timezone: 'Asia/Kolkata',
+      reason: 'Planned database upgrade',
+    };
+    const page = toPublicStatusPage({
+      title: 'Acme status',
+      accentColor: '#12abcf',
+      client: {
+        maintenanceWindows: [maintenanceWindow, activeWindow],
+        monitors: [{
+          id: 'monitor-1',
+          name: 'Checkout',
+          status: 'DOWN',
+          maintenanceWindows: [],
+          checkResults: [
+            { success: false, checkedAt: new Date('2026-12-13T01:00:00.000Z') },
+            { success: true, checkedAt: new Date('2026-12-13T07:00:00.000Z') },
+          ],
+          incidents: [],
+        }],
+      },
+    }, NOW);
+
+    expect(page.overallStatus).toBe('MAINTENANCE');
+    expect(page.monitors[0].status).toBe('MAINTENANCE');
+    expect(page.monitors[0].maintenance).toEqual(expect.objectContaining({
+      active: true,
+      reason: 'Planned database upgrade',
+    }));
+    expect(page.monitors[0].dailyUptime[89].uptimePercentage).toBe(100);
   });
 });
 

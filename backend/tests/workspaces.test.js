@@ -111,6 +111,7 @@ describe('workspace-scoped data access', () => {
     'notification',
     'membership',
     'workspaceInvitation',
+    'maintenanceWindow',
   ];
 
   it('requires a workspace id before exposing tenant repositories', () => {

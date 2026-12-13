@@ -54,6 +54,7 @@ model Workspace {
   notificationChannels NotificationChannelEndpoint[]
   clients              Client[]
   statusPages          StatusPage[]
+  maintenanceWindows   MaintenanceWindow[]
 }
 
 model Membership {
@@ -100,6 +101,7 @@ model Client {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   monitors  Monitor[]
   statusPage StatusPage?
+  maintenanceWindows MaintenanceWindow[]
 
   @@index([workspaceId])
 }
@@ -181,6 +183,7 @@ model Monitor {
   checkResults  CheckResult[]
   incidents     Incident[]
   notifications Notification[]
+  maintenanceWindows MaintenanceWindow[]
 
   @@index([userId])
   @@index([workspaceId])
@@ -188,6 +191,26 @@ model Monitor {
   @@index([enabled])
   @@index([status])
   @@index([userId, enabled]) // composite for worker queries
+}
+
+model MaintenanceWindow {
+  id          String   @id @default(cuid())
+  workspaceId String
+  monitorId   String?
+  clientId    String?
+  startAt     DateTime
+  endAt       DateTime
+  timezone    String   @default("Asia/Kolkata")
+  reason      String?  @db.VarChar(500)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  monitor   Monitor?  @relation(fields: [monitorId], references: [id], onDelete: Cascade)
+  client    Client?   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, startAt, endAt])
+  @@index([monitorId, startAt, endAt])
+  @@index([clientId, startAt, endAt])
 }
 
 model Secret {

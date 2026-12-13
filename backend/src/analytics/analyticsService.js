@@ -1,6 +1,10 @@
 'use strict';
 
 const logger = require('../lib/logger');
+const {
+  isTimestampInMaintenance,
+  maintenanceSecondsBetween,
+} = require('../maintenance/maintenanceWindowService');
 
 /**
  * Calculates a given percentile (e.g. 95, 99) from an array of numbers using the nearest-rank method.
@@ -80,12 +84,13 @@ function calculatePeriodBounds(period = '24h', customFrom, customTo, referenceDa
  * @param {Date} [referenceDate=new Date()]
  * @returns {{ downtimeSeconds: number, incidentCount: number, incidentDurationSeconds: number }}
  */
-function calculateIncidentDowntime(incidents = [], from, to, referenceDate = new Date()) {
+function calculateIncidentDowntime(incidents = [], from, to, referenceDate = new Date(), maintenanceWindows = []) {
   const fromMs = from.getTime();
   const toMs = to.getTime();
   const nowMs = referenceDate.getTime();
 
   let totalDowntimeSeconds = 0;
+  let incidentCount = 0;
 
   for (const inc of incidents) {
     const startMs = new Date(inc.startedAt).getTime();
@@ -98,13 +103,21 @@ function calculateIncidentDowntime(incidents = [], from, to, referenceDate = new
     const clampedEnd   = Math.min(endMs, toMs);
 
     if (clampedEnd > clampedStart) {
-      totalDowntimeSeconds += Math.round((clampedEnd - clampedStart) / 1000);
+      const durationSeconds = Math.round((clampedEnd - clampedStart) / 1000);
+      const maintenanceSeconds = maintenanceSecondsBetween(
+        new Date(clampedStart),
+        new Date(clampedEnd),
+        maintenanceWindows,
+      );
+      const billableSeconds = Math.max(0, durationSeconds - maintenanceSeconds);
+      if (billableSeconds > 0) incidentCount += 1;
+      totalDowntimeSeconds += billableSeconds;
     }
   }
 
   return {
     downtimeSeconds: totalDowntimeSeconds,
-    incidentCount: incidents.length,
+    incidentCount,
     incidentDurationSeconds: totalDowntimeSeconds,
   };
 }
@@ -114,22 +127,33 @@ function calculateIncidentDowntime(incidents = [], from, to, referenceDate = new
  * Used directly or as a fallback calculation engine.
  *
  * @param {Object} params
- * @param {Array<{ success: boolean, responseTimeMs: number|null }>} params.checks
+ * @param {Array<{ success: boolean, responseTimeMs: number|null, checkedAt?: Date|string }>} params.checks
  * @param {Array<{ startedAt: Date|string, resolvedAt: Date|string|null }>} params.incidents
+ * @param {Array<{ startAt: Date|string, endAt: Date|string }>} [params.maintenanceWindows]
  * @param {Date} params.from
  * @param {Date} params.to
  * @param {Date} [params.referenceDate]
  */
-function calculateSummary({ checks = [], incidents = [], from, to, referenceDate = new Date() }) {
-  const totalChecks = checks.length;
-  const successfulChecks = checks.filter((c) => c.success === true).length;
+function calculateSummary({
+  checks = [],
+  incidents = [],
+  maintenanceWindows = [],
+  from,
+  to,
+  referenceDate = new Date(),
+}) {
+  const reportableChecks = checks.filter((check) => (
+    !isTimestampInMaintenance(check.checkedAt, maintenanceWindows)
+  ));
+  const totalChecks = reportableChecks.length;
+  const successfulChecks = reportableChecks.filter((c) => c.success === true).length;
   const failedChecks = totalChecks - successfulChecks;
 
   const uptimePercentage = totalChecks > 0
     ? Number(((successfulChecks / totalChecks) * 100).toFixed(2))
     : 100.0;
 
-  const responseTimes = checks
+  const responseTimes = reportableChecks
     .map((c) => c.responseTimeMs)
     .filter((rt) => typeof rt === 'number' && !Number.isNaN(rt));
 
@@ -146,7 +170,8 @@ function calculateSummary({ checks = [], incidents = [], from, to, referenceDate
     incidents,
     from,
     to,
-    referenceDate
+    referenceDate,
+    maintenanceWindows,
   );
 
   return {
@@ -171,12 +196,20 @@ function calculateSummary({ checks = [], incidents = [], from, to, referenceDate
  * @param {Object} db - Prisma client
  * @param {Object} options
  * @param {string} options.monitorId
+ * @param {string} [options.clientId]
  * @param {string} [options.period='24h']
  * @param {string} [options.from]
  * @param {string} [options.to]
  * @param {Date}   [options.referenceDate]
  */
-async function getMonitorAnalytics(db, { monitorId, period = '24h', from: customFrom, to: customTo, referenceDate }) {
+async function getMonitorAnalytics(db, {
+  monitorId,
+  clientId,
+  period = '24h',
+  from: customFrom,
+  to: customTo,
+  referenceDate,
+}) {
   const bounds = calculatePeriodBounds(period, customFrom, customTo, referenceDate);
   const { from, to } = bounds;
 
@@ -199,12 +232,27 @@ async function getMonitorAnalytics(db, { monitorId, period = '24h', from: custom
     },
   });
 
+  const maintenanceWindows = await db.maintenanceWindow.findMany({
+    where: {
+      OR: [
+        { monitorId },
+        ...(clientId ? [{ clientId }] : []),
+      ],
+      startAt: { lte: to },
+      endAt: { gt: from },
+    },
+    select: {
+      startAt: true,
+      endAt: true,
+    },
+  });
+
   // 2. Query check results.
   // First try high-performance raw aggregation if supported (PostgreSQL percentile_cont)
   let checkSummary = null;
 
   try {
-    if (typeof db.$queryRaw === 'function') {
+    if (maintenanceWindows.length === 0 && typeof db.$queryRaw === 'function') {
       const rawResults = await db.$queryRaw`
         SELECT
           COUNT(*)::int as total_checks,
@@ -250,10 +298,18 @@ async function getMonitorAnalytics(db, { monitorId, period = '24h', from: custom
       select: {
         success: true,
         responseTimeMs: true,
+        checkedAt: true,
       },
     });
 
-    const summary = calculateSummary({ checks, incidents: [], from, to, referenceDate });
+    const summary = calculateSummary({
+      checks,
+      incidents: [],
+      maintenanceWindows,
+      from,
+      to,
+      referenceDate,
+    });
     checkSummary = {
       totalChecks: summary.totalChecks,
       successfulChecks: summary.successfulChecks,
@@ -266,7 +322,13 @@ async function getMonitorAnalytics(db, { monitorId, period = '24h', from: custom
   }
 
   // 3. Combine with incident downtime & duration
-  const incidentStats = calculateIncidentDowntime(incidents, from, to, referenceDate);
+  const incidentStats = calculateIncidentDowntime(
+    incidents,
+    from,
+    to,
+    referenceDate,
+    maintenanceWindows,
+  );
 
   return {
     monitorId,
@@ -310,7 +372,7 @@ async function getUserAnalytics(db, { userId, workspaceId, period = '24h', from:
 
   const monitors = await db.monitor.findMany({
     where: { workspaceId: workspaceId || userId },
-    select: { id: true, name: true, url: true, status: true },
+    select: { id: true, name: true, url: true, status: true, clientId: true },
   });
 
   const monitorIds = monitors.map((m) => m.id);
@@ -348,6 +410,7 @@ async function getUserAnalytics(db, { userId, workspaceId, period = '24h', from:
     monitors.map(async (mon) => {
       const res = await getMonitorAnalytics(db, {
         monitorId: mon.id,
+        clientId: mon.clientId,
         period,
         from: customFrom,
         to: customTo,
