@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const config = require('../config');
+const limits = require('../config/limits');
 const { getRedis } = require('../lib/redis');
 const logger = require('../lib/logger');
 const { createError } = require('./errorHandler');
@@ -16,6 +17,7 @@ function createRedisRateLimiter({
   keyPrefix,
   windowMs,
   max,
+  errorCode = 'RATE_LIMIT_EXCEEDED',
   keyGenerator,
   getRedisClient = getRedis,
 }) {
@@ -30,17 +32,18 @@ function createRedisRateLimiter({
       if (!Number.isSafeInteger(count) || count < 1 || !Number.isFinite(remainingMs) || remainingMs < 0) {
         throw new Error('Invalid Redis rate-limit response');
       }
-      const remaining = Math.max(0, max - count);
+      const requestLimit = typeof max === 'function' ? max(req) : max;
+      const remaining = Math.max(0, requestLimit - count);
 
-      res.setHeader('RateLimit-Limit', String(max));
+      res.setHeader('RateLimit-Limit', String(requestLimit));
       res.setHeader('RateLimit-Remaining', String(remaining));
       res.setHeader('RateLimit-Reset', String(Math.ceil(remainingMs / 1000)));
 
-      if (count > max) {
+      if (count > requestLimit) {
         res.setHeader('Retry-After', String(Math.max(1, Math.ceil(remainingMs / 1000))));
         return res.status(429).json({
           error: {
-            code: 'RATE_LIMIT_EXCEEDED',
+            code: errorCode,
             message: 'Too many requests, please try again later',
           },
         });
@@ -90,9 +93,27 @@ const workspaceInviteRateLimiter = skipDuringTests(createRedisRateLimiter({
   keyGenerator: (req) => req.user.id,
 }));
 
+const workspaceRequestRateLimiter = skipDuringTests(createRedisRateLimiter({
+  keyPrefix: 'workspace-api',
+  windowMs: limits.workspaceRequestWindowMs,
+  max: () => limits.requestsPerWorkspace,
+  errorCode: 'WORKSPACE_REQUEST_LIMIT_EXCEEDED',
+  keyGenerator: (req) => req.workspaceId,
+}));
+
+const feedbackRateLimiter = skipDuringTests(createRedisRateLimiter({
+  keyPrefix: 'feedback',
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  errorCode: 'FEEDBACK_RATE_LIMIT_EXCEEDED',
+  keyGenerator: (req) => req.user.id,
+}));
+
 module.exports = {
   globalRateLimiter,
   authRateLimiter,
   createRedisRateLimiter,
   workspaceInviteRateLimiter,
+  workspaceRequestRateLimiter,
+  feedbackRateLimiter,
 };

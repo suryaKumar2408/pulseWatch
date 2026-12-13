@@ -52,6 +52,7 @@ describe('MonthlyReports', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    api.post.mockResolvedValue({ data: { data: {} } });
     api.get.mockImplementation((path) => {
       if (path === '/api/clients') {
         return Promise.resolve({ data: { data: [client] } });
@@ -74,6 +75,9 @@ describe('MonthlyReports', () => {
     );
 
     expect(await screen.findByText('Workspace: Acme Workspace')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(api.post).toHaveBeenCalledWith('/api/v1/onboarding/report-previewed');
+    });
     expect(screen.getAllByText('No data')).toHaveLength(3);
     expect(screen.queryByRole('switch', { name: 'Enable monthly client reports' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /send now/i })).not.toBeInTheDocument();

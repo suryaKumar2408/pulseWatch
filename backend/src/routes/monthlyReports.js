@@ -6,6 +6,7 @@ const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { validateRequest } = require('../middleware/validateRequest');
+const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
 const { clientIdParamsSchema } = require('../lib/validators/client');
 const {
   getCalendarMonthPeriod,
@@ -34,6 +35,7 @@ router.get(
   '/clients/:id',
   requireAuth,
   requireWorkspaceScope,
+  workspaceRequestRateLimiter,
   requireWorkspacePermission('client:read'),
   validateRequest({ params: clientIdParamsSchema, query: reportQuerySchema }),
   async (req, res) => {
@@ -77,6 +79,7 @@ router.patch(
   '/clients/:id/settings',
   requireAuth,
   requireWorkspaceScope,
+  workspaceRequestRateLimiter,
   requireWorkspacePermission('report:manage'),
   validateRequest({ params: clientIdParamsSchema, body: reportSettingsSchema }),
   async (req, res) => {
@@ -103,6 +106,7 @@ router.post(
   '/clients/:id/send',
   requireAuth,
   requireWorkspaceScope,
+  workspaceRequestRateLimiter,
   requireWorkspacePermission('report:manage'),
   validateRequest({ params: clientIdParamsSchema, body: reportQuerySchema }),
   async (req, res) => {

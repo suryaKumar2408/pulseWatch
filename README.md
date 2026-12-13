@@ -137,6 +137,8 @@ both packages on every push and pull request.
 
 Workspace roles, API selection, migration backup, and rollback procedures are
 documented in [docs/WORKSPACES.md](docs/WORKSPACES.md).
+Launch safety limits, onboarding, feedback, and platform metrics are described
+in [docs/LAUNCH_ESSENTIALS.md](docs/LAUNCH_ESSENTIALS.md).
 
 ## Clients and quick-add monitors
 

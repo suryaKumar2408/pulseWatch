@@ -14,6 +14,8 @@ const { createMonitorSchema } = require('../lib/validators/monitor');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { getDb } = require('../lib/db');
 const { getRedis } = require('../lib/redis');
+const limits = require('../config/limits');
+const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
 const { presets } = require('../clients/monitorPresets');
 const { summarizeClient } = require('../clients/summarizeClient');
 const {
@@ -26,9 +28,14 @@ const {
   requireWorkspacePermission,
 } = require('../workspaces/middleware');
 const { registerMaintenanceWindowRoutes } = require('./maintenanceWindowRoutes');
+const {
+  assertWorkspaceCapacity,
+  createWithinWorkspaceLimit,
+  assertMinimumMonitorInterval,
+} = require('../workspaces/limits');
 
 const router = Router();
-router.use(requireAuth, requireWorkspaceScope);
+router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
 
 const quickAddSchema = z.object({
@@ -71,7 +78,12 @@ router.post(
   validateRequest({ body: createClientSchema }),
   async (req, res) => {
     const data = createClientSchema.parse(req.body);
-    const client = await req.db.client.create({ data });
+    const client = await createWithinWorkspaceLimit(req.db, {
+      model: 'client',
+      limit: limits.clientsPerWorkspace,
+      errorCode: 'MAX_CLIENTS_REACHED',
+      message: 'This workspace has reached its client limit',
+    }, (transactionDb) => transactionDb.client.create({ data }));
     return res.status(201).json({ data: client });
   },
 );
@@ -218,6 +230,13 @@ router.post(
     if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
 
     const { preset: presetId, url, options } = quickAddSchema.parse(req.body);
+    assertMinimumMonitorInterval(60, limits.minimumMonitorIntervalSeconds);
+    await assertWorkspaceCapacity(req.db, {
+      model: 'monitor',
+      limit: limits.monitorsPerWorkspace,
+      errorCode: 'MAX_MONITORS_REACHED',
+      message: 'This workspace has reached its monitor limit',
+    });
     const preset = presets[presetId];
     const validatedOptions = preset.options.parse(options);
     if (preset.requiresHttps && new URL(url).protocol !== 'https:') {
@@ -233,9 +252,14 @@ router.post(
       clientId: client.id,
       rules,
     });
-    const monitor = await req.db.monitor.create({
+    const monitor = await createWithinWorkspaceLimit(req.db, {
+      model: 'monitor',
+      limit: limits.monitorsPerWorkspace,
+      errorCode: 'MAX_MONITORS_REACHED',
+      message: 'This workspace has reached its monitor limit',
+    }, (transactionDb) => transactionDb.monitor.create({
       data: { ...monitorData, userId: req.user.id },
-    });
+    }));
     return res.status(201).json({ data: monitor });
   },
 );

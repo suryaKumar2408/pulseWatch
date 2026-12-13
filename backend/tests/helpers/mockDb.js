@@ -10,6 +10,7 @@ function createMockDb() {
       create:     jest.fn(),
       findUnique: jest.fn(),
       findFirst:  jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
     },
     workspace: {
       create: jest.fn(async ({ data }) => ({ id: 'workspace-test', ...data })),
@@ -23,12 +24,21 @@ function createMockDb() {
       create: jest.fn(async ({ data }) => ({ id: 'mock-client-id', ...data })),
       findFirst: jest.fn().mockResolvedValue(null),
       findMany: jest.fn().mockResolvedValue([]),
+      count: jest.fn().mockResolvedValue(0),
       update: jest.fn(),
       delete: jest.fn(),
+    },
+    feedback: {
+      create: jest.fn(async ({ data }) => ({ id: 'mock-feedback-id', ...data })),
+    },
+    onboardingProgress: {
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn(async ({ create, update }) => ({ ...create, ...update })),
     },
     statusPage: {
       create: jest.fn(async ({ data }) => ({ id: 'mock-status-page-id', ...data })),
       findFirst: jest.fn().mockResolvedValue(null),
+      count: jest.fn().mockResolvedValue(0),
       update: jest.fn(),
       delete: jest.fn(),
     },
@@ -81,6 +91,7 @@ function createMockDb() {
       update:     jest.fn(),
       delete:     jest.fn(),
       count:      jest.fn(),
+      groupBy:    jest.fn().mockResolvedValue([]),
     },
     secret: {
       create:     jest.fn(),
@@ -100,6 +111,7 @@ function createMockDb() {
       delete: jest.fn(),
       deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       count:    jest.fn().mockResolvedValue(0),
+      groupBy: jest.fn().mockResolvedValue([]),
     },
     incident: {
       create:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-inc-id', ...data })),
@@ -123,6 +135,7 @@ function createMockDb() {
       create:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-channel-id', ...data })),
       findFirst:  jest.fn(),
       findMany:   jest.fn().mockResolvedValue([]),
+      count:      jest.fn().mockResolvedValue(0),
       update:     jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-channel-id', ...data })),
       delete:     jest.fn(),
       findUnique: jest.fn(),

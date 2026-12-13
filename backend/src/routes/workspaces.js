@@ -5,7 +5,11 @@ const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { validateRequest } = require('../middleware/validateRequest');
-const { workspaceInviteRateLimiter } = require('../middleware/rateLimiter');
+const {
+  workspaceInviteRateLimiter,
+  workspaceRequestRateLimiter,
+} = require('../middleware/rateLimiter');
+const limits = require('../config/limits');
 const {
   createInvitationSchema,
   acceptInvitationSchema,
@@ -55,9 +59,17 @@ router.post(
           expiresAt: { gt: new Date() },
         },
         data: { acceptedAt: new Date() },
-      });
+      }, { isolationLevel: 'Serializable' });
       if (claimed.count !== 1) {
         throw createError('Invitation is invalid or expired', 400, 'INVITATION_INVALID');
+      }
+      const membershipCount = await tx.membership.count();
+      if (membershipCount >= limits.membersPerWorkspace) {
+        throw createError(
+          'This workspace has reached its member limit',
+          409,
+          'MAX_WORKSPACE_MEMBERS_REACHED',
+        );
       }
       await tx.membership.create({
         data: {
@@ -74,7 +86,7 @@ router.post(
   },
 );
 
-router.use(requireAuth, requireWorkspaceScope);
+router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
 
 router.get('/', requireWorkspacePermission('member:read'), validateRequest(), async (req, res) => {
@@ -102,6 +114,14 @@ router.post(
   validateRequest({ body: createInvitationSchema }),
   async (req, res) => {
     const { email } = createInvitationSchema.parse(req.body);
+    const memberCount = await req.db.membership.count();
+    if (memberCount >= limits.membersPerWorkspace) {
+      throw createError(
+        'This workspace has reached its member limit',
+        409,
+        'MAX_WORKSPACE_MEMBERS_REACHED',
+      );
+    }
     const token = createInvitationToken();
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
     const invitation = await getDb().workspaceInvitation.create({

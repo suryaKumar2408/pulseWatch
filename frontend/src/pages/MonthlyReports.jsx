@@ -75,6 +75,11 @@ export default function MonthlyReports() {
       .then(({ data }) => {
         if (!active) return;
         setReportData(data.data);
+        api.post('/api/v1/onboarding/report-previewed')
+          .then(() => window.dispatchEvent(new Event('pw:onboarding-updated')))
+          .catch((requestError) => {
+            if (active) setError(errorMessage(requestError));
+          });
         setClients((current) => current.map((client) => (
           client.id === data.data.client.id
             ? { ...client, monthlyReportsEnabled: data.data.client.monthlyReportsEnabled }

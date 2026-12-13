@@ -271,14 +271,14 @@ describe('POST /api/v1/monitors', () => {
     expect(res.status).toBe(400);
   });
 
-  it('returns 400 when intervalSeconds is below the 30-second minimum', async () => {
+  it('returns a limit error when intervalSeconds is below the configured minimum', async () => {
     const res = await request(app)
       .post('/api/v1/monitors')
       .set('Authorization', AUTH_HEADER)
       .send({ name: 'Fast', url: 'https://example.com', intervalSeconds: 5 });
 
     expect(res.status).toBe(400);
-    expect(res.body.error.details[0].field).toBe('intervalSeconds');
+    expect(res.body.error.code).toBe('MONITOR_INTERVAL_BELOW_MINIMUM');
   });
 
   it('returns 400 when timeoutSeconds >= intervalSeconds', async () => {

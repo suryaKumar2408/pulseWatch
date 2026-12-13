@@ -28,6 +28,7 @@ model User {
   notificationChannels NotificationChannelEndpoint[]
   memberships          Membership[]
   sentInvitations      WorkspaceInvitation[]         @relation("WorkspaceInvitationSender")
+  feedback             Feedback[]
 
   @@index([email])
 }
@@ -56,6 +57,8 @@ model Workspace {
   statusPages          StatusPage[]
   maintenanceWindows   MaintenanceWindow[]
   monthlyReportDeliveries MonthlyReportDelivery[]
+  feedbacks             Feedback[]
+  onboardingProgress    OnboardingProgress?
 }
 
 model Membership {
@@ -130,6 +133,28 @@ model MonthlyReportDelivery {
 
   @@unique([clientId, year, month])
   @@index([workspaceId, year, month])
+}
+
+model Feedback {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  message     String   @db.VarChar(1000)
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([userId, createdAt])
+}
+
+model OnboardingProgress {
+  workspaceId       String   @id
+  reportPreviewedAt DateTime?
+  updatedAt         DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 }
 
 model StatusPage {

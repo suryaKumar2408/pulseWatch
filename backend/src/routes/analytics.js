@@ -1,6 +1,7 @@
 'use strict';
 
 const { Router } = require('express');
+const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
 const { requireAuth } = require('../middleware/auth');
 const { analyticsQuerySchema } = require('../lib/validators/analytics');
 const { getUserAnalytics } = require('../analytics/analyticsService');
@@ -12,7 +13,7 @@ const {
 
 const router = Router();
 
-router.use(requireAuth, requireWorkspaceScope);
+router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
 
 // ── GET /api/v1/analytics ─────────────────────────────────────────────────────

@@ -1,0 +1,66 @@
+.onboarding-checklist {
+  display: grid;
+  gap: var(--space-3);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.onboarding-checklist li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.onboarding-checklist li[data-completed="true"] {
+  color: var(--color-text-muted);
+}
+
+.onboarding-checklist li span {
+  margin-left: auto;
+  font-size: var(--text-xs);
+}
+
+.feedback-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: grid;
+  place-items: center;
+  padding: var(--space-4);
+  background: rgb(0 0 0 / 45%);
+}
+
+.feedback-dialog {
+  width: min(100%, 520px);
+}
+
+.feedback-label {
+  display: block;
+  margin-bottom: var(--space-2);
+}
+
+.feedback-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 120px;
+  resize: vertical;
+  padding: var(--space-3);
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font: inherit;
+}
+
+.feedback-form-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: var(--space-3);
+}
+
+.feedback-form-footer span {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
