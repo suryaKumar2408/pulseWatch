@@ -523,6 +523,18 @@ export default function Monitors() {
                             {m.lastResponseTimeMs} ms
                           </span>
                         )}
+                        {m.url.toLowerCase().startsWith('https://') && m.certificateInfo?.daysRemaining != null && (
+                          <span
+                            style={{
+                              fontSize: '0.7rem',
+                              color: m.certificateInfo.valid === false || m.certificateInfo.daysRemaining <= 7
+                                ? 'var(--color-down)'
+                                : 'var(--color-text-muted)',
+                            }}
+                          >
+                            TLS: {m.certificateInfo.daysRemaining} days remaining
+                          </span>
+                        )}
                       </div>
                     </td>
 

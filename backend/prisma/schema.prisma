@@ -73,6 +73,9 @@ model Monitor {
   degradedAlerted           Boolean       @default(false)
   lastCheckedAt             DateTime?
   lastResponseTimeMs        Int?                          // null until first check
+  certificateCheckedAt      DateTime?
+  certificateInfo           Json?
+  certificateAlertState     Json?
 
   createdAt            DateTime      @default(now())
   updatedAt            DateTime      @updatedAt
@@ -186,6 +189,7 @@ enum NotificationEvent {
   MONITOR_DOWN
   MONITOR_RECOVERED
   MONITOR_DEGRADED
+  MONITOR_CERTIFICATE
 }
 
 enum NotificationStatus {

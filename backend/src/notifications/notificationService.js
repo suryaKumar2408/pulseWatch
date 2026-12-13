@@ -26,6 +26,7 @@ const NotificationEvents = Object.freeze({
   MONITOR_DOWN:      'MONITOR_DOWN',
   MONITOR_RECOVERED: 'MONITOR_RECOVERED',
   MONITOR_DEGRADED:  'MONITOR_DEGRADED',
+  MONITOR_CERTIFICATE: 'MONITOR_CERTIFICATE',
 });
 
 function maskWebhookRecipient(notification) {
@@ -44,9 +45,30 @@ function safeAlertText(value, maxBytes = 500) {
 /**
  * Formats subject and body for a state change alert.
  */
-function formatNotificationContent({ monitor, event, transition, incident, checkResult }) {
+function formatNotificationContent({
+  monitor,
+  event,
+  transition,
+  incident,
+  checkResult,
+  certificateAlert,
+  certificateInfo,
+}) {
   const monitorName = safeAlertText(monitor.name || 'Unnamed Monitor', 100);
   const timestamp   = (transition.timestamp instanceof Date ? transition.timestamp : new Date()).toISOString();
+
+  if (event === NotificationEvents.MONITOR_CERTIFICATE) {
+    const alertText = certificateAlert.invalid
+      ? 'has an invalid or expired TLS certificate'
+      : `TLS certificate expires in ${certificateAlert.daysRemaining} days (the ${certificateAlert.threshold}-day warning)`;
+    const detail = certificateAlert.error
+      ? `\nReason: ${safeAlertText(certificateAlert.error, 200)}`
+      : '';
+    return {
+      subject: `[Certificate Alert] ${monitorName} ${alertText}`,
+      body: `Monitor "${monitorName}" ${alertText}.\nValid until: ${certificateInfo?.validTo || 'unknown'}${detail}\nDetected at: ${timestamp}`,
+    };
+  }
 
   if (event === NotificationEvents.MONITOR_DOWN) {
     const reason = safeAlertText(checkResult?.errorMessage ?? incident?.cause ?? '3 consecutive check failures');
@@ -98,15 +120,17 @@ function formatNotificationContent({ monitor, event, transition, incident, check
  * @returns {Promise<object|null>} Result object containing notification record
  */
 async function dispatchStateChangeNotification(params = {}) {
-  const { monitor, transition, incident, checkResult, user } = params;
+  const { monitor, transition, incident, checkResult, user, certificateAlert, certificateInfo } = params;
 
-  if (!monitor || !transition) {
+  if (!monitor || (!transition && !certificateAlert)) {
     return null;
   }
 
   // Determine if this transition warrants a notification
   let event = null;
-  if (params.degradedAlert) {
+  if (certificateAlert) {
+    event = NotificationEvents.MONITOR_CERTIFICATE;
+  } else if (params.degradedAlert) {
     event = NotificationEvents.MONITOR_DEGRADED;
   } else if (transition.to === 'DOWN') {
     event = NotificationEvents.MONITOR_DOWN;
@@ -130,6 +154,8 @@ async function dispatchStateChangeNotification(params = {}) {
     transition,
     incident,
     checkResult,
+    certificateAlert,
+    certificateInfo,
   });
 
   let channels = await db.notificationChannelEndpoint.findMany({
@@ -160,7 +186,7 @@ async function dispatchStateChangeNotification(params = {}) {
   for (const channelConfig of channels) {
     const channel = channelConfig.channel;
     const createdAfter = new Date(Date.now() - NOTIFICATION_COOLDOWN_MS);
-    const prior = await db.notification.findFirst({
+    const prior = event === NotificationEvents.MONITOR_CERTIFICATE ? null : await db.notification.findFirst({
       where: {
         monitorId: monitor.id,
         event,
@@ -288,6 +314,14 @@ async function dispatchStateChangeNotification(params = {}) {
   };
 }
 
+function dispatchCertificateNotification(params = {}) {
+  return dispatchStateChangeNotification({
+    ...params,
+    certificateAlert: params.alert,
+    transition: { from: 'UP', to: 'UP', timestamp: new Date() },
+  });
+}
+
 /**
  * Re-attempts delivery for a failed notification.
  *
@@ -386,6 +420,7 @@ module.exports = {
   NotificationEvents,
   formatNotificationContent,
   dispatchStateChangeNotification,
+  dispatchCertificateNotification,
   retryNotification,
   maskWebhookRecipient,
 };
