@@ -133,6 +133,7 @@ model MonthlyReportDelivery {
 
   @@unique([clientId, year, month])
   @@index([workspaceId, year, month])
+  @@index([createdAt])
 }
 
 model Feedback {
@@ -316,6 +317,7 @@ model CheckResult {
   @@index([monitorId, checkedAt]) // for history queries ordered by time
   @@index([monitorId, success, checkedAt]) // for filtered history queries
   @@index([userId, checkedAt]) // for cross-monitor analytics
+  @@index([checkedAt])
 }
 
 // ─── Incidents ────────────────────────────────────────────────────────────────

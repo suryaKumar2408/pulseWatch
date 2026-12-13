@@ -76,7 +76,7 @@ function errorHandler(err, req, res, next) {
   }
 
   // ── Unhandled / unexpected error ──────────────────────────────────────────
-  logger.error({ requestId, err }, 'Unhandled error');
+  logger.error({ requestId, errorName: err?.name || 'UnknownError' }, 'Unhandled error');
 
   return res.status(500).json({
     error: {

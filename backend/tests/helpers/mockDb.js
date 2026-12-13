@@ -19,6 +19,7 @@ function createMockDb() {
       findMany: jest.fn().mockResolvedValue([]),
       update: jest.fn(),
       delete: jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     client: {
       create: jest.fn(async ({ data }) => ({ id: 'mock-client-id', ...data })),
@@ -90,6 +91,7 @@ function createMockDb() {
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       update:     jest.fn(),
       delete:     jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       count:      jest.fn(),
       groupBy:    jest.fn().mockResolvedValue([]),
     },
@@ -100,6 +102,7 @@ function createMockDb() {
       findMany:   jest.fn(),
       update:     jest.fn(),
       delete:     jest.fn(),
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
     },
     checkResult: {
       create:   jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-check-id', ...data })),

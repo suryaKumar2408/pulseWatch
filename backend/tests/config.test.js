@@ -46,6 +46,24 @@ describe('startup environment validation', () => {
     }));
   });
 
+  it('accepts bounded retention settings', () => {
+    const config = validateEnvironment({
+      ...validEnvironment,
+      DATA_RETENTION_DAYS: '30',
+      DATA_RETENTION_BATCH_SIZE: '75',
+    });
+
+    expect(config).toEqual(expect.objectContaining({
+      DATA_RETENTION_DAYS: 30,
+      DATA_RETENTION_BATCH_SIZE: 75,
+      DATA_RETENTION_TICK_INTERVAL_MS: 86_400_000,
+    }));
+    expect(() => validateEnvironment({
+      ...validEnvironment,
+      DATA_RETENTION_DAYS: '0',
+    })).toThrow(/DATA_RETENTION_DAYS/);
+  });
+
   it('rejects invalid safety-limit environment values', () => {
     expect(() => validateEnvironment({
       ...validEnvironment,

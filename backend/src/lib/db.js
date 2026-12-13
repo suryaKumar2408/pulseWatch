@@ -21,11 +21,11 @@ function getDb() {
     });
 
     prisma.$on('warn', (e) => {
-      logger.warn({ target: e.target, message: e.message }, 'Prisma warning');
+      logger.warn({ target: e.target }, 'Prisma warning');
     });
 
     prisma.$on('error', (e) => {
-      logger.error({ target: e.target, message: e.message }, 'Prisma error');
+      logger.error({ target: e.target }, 'Prisma error');
     });
   }
 
