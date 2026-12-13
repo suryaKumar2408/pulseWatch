@@ -40,6 +40,36 @@ describe('startup environment validation', () => {
     expect(() => validateEnvironment({
       ...validEnvironment,
       VAULT_CURRENT_KEY_ID: 'not-configured',
-    })).toThrow(/VAULT_CURRENT_KEY_ID must match an id in VAULT_KEYS/);
+    })).toThrow(/VAULT_CURRENT_KEY_ID/);
+  });
+
+  it('does not disclose environment values in validation errors', () => {
+    const markers = [
+      'unique-node-env-marker-7f2a',
+      'unique-database-url-marker-8b3c',
+      'unique-redis-url-marker-9d4e',
+      'unique-jwt-secret-marker-1a5f',
+    ];
+    let message = '';
+
+    try {
+      validateEnvironment({
+        ...validEnvironment,
+        NODE_ENV: markers[0],
+        DATABASE_URL: markers[1],
+        REDIS_URL: markers[2],
+        JWT_SECRET: markers[3],
+      });
+    } catch (error) {
+      message = error.message;
+    }
+
+    expect(message).toContain('NODE_ENV');
+    expect(message).toContain('DATABASE_URL');
+    expect(message).toContain('REDIS_URL');
+    expect(message).toContain('JWT_SECRET');
+    for (const marker of markers) {
+      expect(message).not.toContain(marker);
+    }
   });
 });

@@ -49,7 +49,7 @@ Create a compressed, custom-format PostgreSQL dump from the running Compose
 database:
 
 ```sh
-bash scripts/backup.sh
+node scripts/backup.js
 ```
 
 By default, the script writes a timestamped `backups/pulsewatch-*.dump` file
@@ -63,7 +63,7 @@ host loss.
 Restoring replaces database objects in the target database. Confirm the backup
 file and target environment before proceeding.
 
-1. Create a fresh backup of the current database with `bash scripts/backup.sh`.
+1. Create a fresh backup of the current database with `node scripts/backup.js`.
 2. Stop API traffic and background processing:
 
    ```sh

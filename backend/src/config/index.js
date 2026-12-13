@@ -1,6 +1,11 @@
 'use strict';
 
-require('dotenv').config();
+const path = require('node:path');
+
+if (process.env.NODE_ENV !== 'test') {
+  require('dotenv').config();
+  require('dotenv').config({ path: path.resolve(__dirname, '../../../.env') });
+}
 const { validateEnvironment } = require('./envSchema');
 
 function loadConfig() {

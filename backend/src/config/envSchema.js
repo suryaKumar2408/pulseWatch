@@ -114,12 +114,13 @@ const envSchema = z.object({
 
 class EnvironmentValidationError extends Error {
   constructor(issues) {
-    const details = issues
-      .map((issue) => `  ${issue.path.join('.') || 'environment'}: ${issue.message}`)
-      .join('\n');
+    const variables = [...new Set(
+      issues.map((issue) => issue.path[0]).filter(Boolean)
+    )];
+    const details = variables.map((variable) => `  ${variable}`).join('\n');
     super(`Configuration error - missing or invalid env vars:\n${details}`);
     this.name = 'EnvironmentValidationError';
-    this.issues = issues;
+    this.variables = variables;
   }
 }
 
