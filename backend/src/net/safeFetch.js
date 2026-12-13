@@ -166,7 +166,7 @@ function responseHeaders(headers = {}) {
   };
 }
 
-function makeRequestOptions(url, address, family, method, headers) {
+function makeRequestOptions(url, address, family, method, headers, options) {
   const hostname = url.hostname.replace(/^\[|\]$/g, '');
   const isIp = net.isIP(hostname) !== 0;
   return {
@@ -183,6 +183,8 @@ function makeRequestOptions(url, address, family, method, headers) {
     },
     family,
     servername: url.protocol === 'https:' && !isIp ? hostname : undefined,
+    rejectUnauthorized: options.allowInvalidCertificate ? false : undefined,
+    captureCertificate: Boolean(options.captureCertificate),
     lookup(_hostname, lookupOptions, callback) {
       if (typeof lookupOptions === 'function') callback = lookupOptions;
       callback(null, address, family);
@@ -194,7 +196,9 @@ function requestOnce(_url, requestOptions, signal) {
   return new Promise((resolve, reject) => {
     const requestModule = requestOptions.protocol === 'https:' ? https : http;
     const nativeOptions = { ...requestOptions };
+    const captureCertificate = nativeOptions.captureCertificate;
     delete nativeOptions.body;
+    delete nativeOptions.captureCertificate;
     let incomingResponse;
     const cleanup = () => signal.removeEventListener('abort', abort);
     const request = requestModule.request(nativeOptions, (incoming) => {
@@ -202,10 +206,17 @@ function requestOnce(_url, requestOptions, signal) {
       incoming.once('error', cleanup);
       incoming.once('end', cleanup);
       incoming.once('close', cleanup);
+      const peerCertificate = captureCertificate && typeof incoming.socket?.getPeerCertificate === 'function'
+        ? incoming.socket.getPeerCertificate(true)
+        : undefined;
       resolve({
         statusCode: incoming.statusCode,
         headers: incoming.headers,
         body: incoming,
+        ...(captureCertificate ? {
+          certificate: peerCertificate,
+          certificateAuthorized: incoming.socket?.authorized === true,
+        } : {}),
       });
     });
 
@@ -376,14 +387,25 @@ async function safeFetch(rawUrl, options = {}) {
       });
 
       const chosen = validated[0];
-      const requestOptions = makeRequestOptions(url, chosen.address, chosen.family, method, headers);
+      const requestOptions = makeRequestOptions(
+        url,
+        chosen.address,
+        chosen.family,
+        method,
+        headers,
+        options,
+      );
       requestOptions.body = body;
       const rawResponse = await requestImpl(url.toString(), requestOptions, controller.signal);
       const bodyText = await readResponseBody(rawResponse, maxBytes);
 
       const status = Number(rawResponse.statusCode ?? rawResponse.status);
       const location = headerValue(rawResponse.headers || {}, 'location');
-      if ([301, 302, 303, 307, 308].includes(status) && location) {
+      if (
+        options.followRedirects !== false
+        && [301, 302, 303, 307, 308].includes(status)
+        && location
+      ) {
         if (redirects >= 3) throw new SafeFetchError('TOO_MANY_REDIRECTS');
         const nextUrl = new URL(location, url);
         if (!['http:', 'https:'].includes(nextUrl.protocol) || hasCredentials(nextUrl, location)) {
@@ -410,6 +432,10 @@ async function safeFetch(rawUrl, options = {}) {
         headers: responseHeaders(rawResponse.headers),
         body: null,
         bodyText,
+        ...(options.captureCertificate ? {
+          certificate: rawResponse.certificate,
+          certificateAuthorized: rawResponse.certificateAuthorized === true,
+        } : {}),
       };
     }
   })();

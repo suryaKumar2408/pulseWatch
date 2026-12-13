@@ -215,6 +215,12 @@ describe('validateRules', () => {
     ])).toEqual({ valid: true, errors: [] });
   });
 
+  it('accepts a JSON path exactly at the 500-character limit', () => {
+    expect(validateRules([
+      { type: 'json_path_exists', path: 'a'.repeat(500) },
+    ]).valid).toBe(true);
+  });
+
   it('counts Unicode code points for the 500-character value limit', () => {
     expect(validateRules([
       { type: 'body_contains', value: '😀'.repeat(500) },

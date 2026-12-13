@@ -155,6 +155,36 @@ describe('safeFetch URL policy', () => {
     expect(request).toHaveBeenCalledTimes(1);
   });
 
+  it('can inspect a TLS certificate while returning redirects without following them', async () => {
+    const certificate = {
+      valid_to: 'Dec 31 23:59:59 2030 GMT',
+      issuer: { CN: 'Test CA' },
+    };
+    const request = jest.fn(async (_url, options) => ({
+      ...response(302, { location: 'https://other.example/next' }),
+      certificate,
+      certificateAuthorized: false,
+      authorizationError: new Error('certificate expired'),
+      requestOptions: options,
+    }));
+
+    const result = await safeFetch('https://example.com:443/', {
+      captureCertificate: true,
+      allowInvalidCertificate: true,
+      followRedirects: false,
+      resolve: publicResolver(),
+      _request: request,
+    });
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request.mock.calls[0][1].rejectUnauthorized).toBe(false);
+    expect(result).toEqual(expect.objectContaining({
+      status: 302,
+      certificate,
+      certificateAuthorized: false,
+    }));
+  });
+
   it('follows no more than three redirects', async () => {
     const request = jest.fn(async () => response(302, { location: '/next' }));
     await expect(safeFetch('https://example.com/start', {

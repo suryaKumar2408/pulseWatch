@@ -2,6 +2,7 @@
 
 const {
   computeReport,
+  getCalendarMonthPeriod,
   getMonthlyReportPeriod,
   createUnsubscribeToken,
   verifyUnsubscribeToken,
@@ -108,6 +109,17 @@ describe('monthly client reports', () => {
       to: new Date('2024-02-29T18:30:00.000Z'),
       timezone: 'Asia/Kolkata',
     });
+  });
+
+  it.each([
+    [0, 1],
+    [2024, 0],
+    [2024, 13],
+    [2024.5, 1],
+  ])('rejects invalid calendar month %s/%s', (year, month) => {
+    expect(() => getCalendarMonthPeriod(year, month)).toThrow(
+      'year and month must identify a calendar month',
+    );
   });
 
   it('returns null metrics and unknown SSL status when the period has no data', () => {

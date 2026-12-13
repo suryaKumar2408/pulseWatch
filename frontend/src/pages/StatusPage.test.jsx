@@ -115,6 +115,31 @@ describe('public status page', () => {
     expect(screen.getByRole('banner')).toHaveClass(`is-${status.toLowerCase()}`);
   });
 
+  it('renders monitor and incident names as text rather than markup', async () => {
+    const injectedTitle = '<img src=x onerror=alert(1)>';
+    renderPublicPage(Promise.resolve({
+      data: {
+        data: publicPage({
+          title: injectedTitle,
+          monitors: [{
+            displayName: injectedTitle,
+            status: 'UP',
+            dailyUptime: uptime,
+          }],
+          incidents: [{
+            title: injectedTitle,
+            status: 'OPEN',
+            startedAt: '2026-12-13T10:00:00.000Z',
+            resolvedAt: null,
+          }],
+        }),
+      },
+    }));
+
+    expect(await screen.findAllByRole('heading', { name: injectedTitle })).toHaveLength(3);
+    expect(document.querySelector('img')).toBeNull();
+  });
+
   it('shows the active maintenance notice and the monitor status label', async () => {
     renderPublicPage(Promise.resolve({
       data: {

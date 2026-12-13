@@ -5,21 +5,31 @@ const config = require('../config');
 const { createError } = require('./errorHandler');
 const { isTokenRevoked } = require('../lib/tokenBlocklist');
 
+function getSessionToken(req) {
+  const authHeader = req.headers.authorization;
+  if (authHeader) {
+    return authHeader.startsWith('Bearer ') ? authHeader.slice(7) : null;
+  }
+
+  const sessionCookie = req.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith('pw_session='));
+  return sessionCookie ? sessionCookie.slice('pw_session='.length) : null;
+}
+
 /**
  * Express middleware that enforces JWT authentication.
  *
- * Reads the `Authorization: Bearer <token>` header.
+ * Reads a Bearer token or the HttpOnly session cookie.
  * On success, attaches `req.user = { id: <userId> }` and `req.token = token`, then calls next().
  * On failure, passes an appropriate error to the centralized error handler.
  */
 async function requireAuth(req, _res, next) {
-  const authHeader = req.headers.authorization;
-
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+  const token = getSessionToken(req);
+  if (!token) {
     return next(createError('Authentication required', 401, 'UNAUTHORIZED'));
   }
-
-  const token = authHeader.slice(7);
 
   let payload;
   try {

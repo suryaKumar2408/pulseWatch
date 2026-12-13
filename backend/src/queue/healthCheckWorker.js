@@ -12,8 +12,8 @@
  *    are infrastructure errors: they throw and trigger BullMQ's automatic retry mechanism with backoff.
  */
 
-const { Worker } = require('bullmq');
-const { QUEUE_NAME } = require('./healthCheckQueue');
+const { Queue, Worker } = require('bullmq');
+const { QUEUE_NAME, DEFAULT_JOB_OPTIONS } = require('./healthCheckQueue');
 const { getRedisConnectionOptions } = require('../lib/redis');
 const { getDb } = require('../lib/db');
 const { checkMonitor } = require('../lib/checker');
@@ -25,6 +25,7 @@ const logger = require('../lib/logger');
 const { getVault, SecretString } = require('../lib/secretVault');
 
 const DEFAULT_CONCURRENCY = 10;
+const DEAD_LETTER_QUEUE_NAME = 'health-checks-dead-letter';
 
 /**
  * Core job processing logic.
@@ -223,6 +224,10 @@ async function processMonitorCheckJob(job, dependencies = {}) {
 function createHealthCheckWorker(options = {}) {
   const concurrency = options.concurrency ?? config.WORKER_CONCURRENCY ?? DEFAULT_CONCURRENCY;
   const connection  = options.connection ?? getRedisConnectionOptions();
+  const deadLetterQueue = options.deadLetterQueue ?? new Queue(
+    DEAD_LETTER_QUEUE_NAME,
+    { connection },
+  );
 
   const worker = new Worker(
     QUEUE_NAME,
@@ -232,6 +237,7 @@ function createHealthCheckWorker(options = {}) {
       concurrency,
     },
   );
+  worker.deadLetterQueue = deadLetterQueue;
 
   worker.on('completed', (job, result) => {
     logger.debug({ jobId: job.id, monitorId: result?.monitorId }, 'Worker job completed');
@@ -243,10 +249,39 @@ function createHealthCheckWorker(options = {}) {
         jobId:     job?.id,
         monitorId: job?.data?.monitorId,
         attempts:  job?.attemptsMade,
-        err:       err.message,
+        errorCode: err?.code || err?.name || 'PROCESSING_FAILED',
       },
       'Worker job failed — scheduled for retry',
     );
+
+    const attempts = Number(job?.opts?.attempts ?? DEFAULT_JOB_OPTIONS.attempts);
+    if (!job || !Number.isInteger(attempts) || job.attemptsMade < attempts) return;
+
+    deadLetterQueue.add(
+      'exhausted-check',
+      {
+        originalJobId: String(job.id),
+        monitorId: job.data?.monitorId,
+        attemptsMade: job.attemptsMade,
+        failedAt: new Date().toISOString(),
+        errorCode: err?.code || err?.name || 'PROCESSING_FAILED',
+      },
+      {
+        jobId: `failed-${job.id}`,
+        removeOnComplete: false,
+        removeOnFail: false,
+      },
+    ).then(() => {
+      logger.error(
+        { jobId: job.id, monitorId: job.data?.monitorId },
+        'Health check job exhausted retries and was placed in the dead-letter queue',
+      );
+    }).catch((queueError) => {
+      logger.error(
+        { jobId: job.id, errorCode: queueError?.code || 'QUEUE_ERROR' },
+        'Failed to persist exhausted health check job in the dead-letter queue',
+      );
+    });
   });
 
   worker.on('error', (err) => {
@@ -258,6 +293,7 @@ function createHealthCheckWorker(options = {}) {
 
 module.exports = {
   DEFAULT_CONCURRENCY,
+  DEAD_LETTER_QUEUE_NAME,
   processMonitorCheckJob,
   createHealthCheckWorker,
 };

@@ -108,6 +108,14 @@ const createMonitorSchema = monitorBaseSchema.superRefine((data, context) => {
 // Health-tracking fields (status, consecutiveFailures, etc.) are NOT exposed here.
 
 const updateMonitorSchema = monitorBaseSchema
+  .extend({
+    method: monitorBaseSchema.shape.method.removeDefault(),
+    intervalSeconds: monitorBaseSchema.shape.intervalSeconds.removeDefault(),
+    timeoutSeconds: monitorBaseSchema.shape.timeoutSeconds.removeDefault(),
+    expectedCodes: monitorBaseSchema.shape.expectedCodes.removeDefault(),
+    rules: monitorBaseSchema.shape.rules.removeDefault(),
+    enabled: monitorBaseSchema.shape.enabled.removeDefault(),
+  })
   .partial()
   .refine(
     (data) => data.timeoutSeconds === undefined

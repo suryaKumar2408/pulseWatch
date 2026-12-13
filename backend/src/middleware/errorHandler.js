@@ -25,7 +25,7 @@ function errorHandler(err, req, res, next) {
 
   // ── Zod validation error ─────────────────────────────────────────────────
   if (err instanceof ZodError) {
-    const details = err.errors.map((e) => ({
+    const details = err.issues.map((e) => ({
       field: e.path.join('.'),
       message: e.message,
     }));

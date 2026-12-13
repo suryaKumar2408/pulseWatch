@@ -24,6 +24,7 @@ npm-debug.log*
 # Test output
 coverage/
 .nyc_output/
+backend/reports/mutation/
 backups/
 *.dump
 

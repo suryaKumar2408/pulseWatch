@@ -15,7 +15,7 @@ process.env.LOG_LEVEL = 'silent';
 process.env.DATABASE_URL = 'postgresql://test:test@localhost:5432/pulsewatch_test';
 process.env.REDIS_URL = 'redis://localhost:6379/1';
 process.env.CORS_ORIGIN = 'http://localhost:5173';
-process.env.JWT_SECRET = 'test-jwt-secret-must-be-at-least-32-characters-long';
+process.env.JWT_SECRET = require('crypto').randomBytes(32).toString('hex');
 process.env.VAULT_KEYS = JSON.stringify({
   test: Buffer.alloc(32, 1).toString('base64'),
 });

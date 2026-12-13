@@ -15,8 +15,15 @@ function startWorkerProcess(options = {}) {
   const workspaceDeletionWorker = (options.createWorkspaceDeletionWorker
     ?? createWorkspaceDeletionWorker)();
   const log = options.logger ?? logger;
+  const closeWorker = async () => {
+    try {
+      await worker.close();
+    } finally {
+      if (worker.deadLetterQueue) await worker.deadLetterQueue.close();
+    }
+  };
   const shutdown = createGracefulShutdown([
-    { name: 'worker', close: () => worker.close() },
+    { name: 'worker', close: closeWorker },
     { name: 'workspace deletion worker', close: () => workspaceDeletionWorker.close() },
     { name: 'queue', close: options.closeQueue ?? closeHealthCheckQueue },
     { name: 'workspace deletion queue', close: options.closeWorkspaceDeletionQueue ?? closeWorkspaceDeletionQueue },

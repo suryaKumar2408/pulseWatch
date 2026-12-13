@@ -28,6 +28,12 @@ jest.mock('../src/lib/ssrf', () => ({
 const { getDb } = require('../src/lib/db');
 const { clearBlocklist } = require('../src/lib/tokenBlocklist');
 
+function getSessionToken(response) {
+  const sessionCookie = response.headers['set-cookie']
+    .find((cookie) => cookie.startsWith('pw_session='));
+  return sessionCookie.split(';')[0].slice('pw_session='.length);
+}
+
 // ── Test helpers ──────────────────────────────────────────────────────────────
 
 const TEST_USER = {
@@ -54,7 +60,7 @@ describe('POST /api/v1/auth/register', () => {
     app = createApp();
   });
 
-  it('creates a new user and returns a token (201)', async () => {
+  it('creates a new user and sets an HttpOnly session cookie (201)', async () => {
     mockDb.user.findUnique.mockResolvedValue(null); // email not taken
     mockDb.user.create.mockResolvedValue({
       ...TEST_USER,
@@ -66,8 +72,10 @@ describe('POST /api/v1/auth/register', () => {
       .send({ email: 'new@example.com', password: 'password1234' });
 
     expect(res.status).toBe(201);
-    expect(res.body.data.token).toBeDefined();
-    expect(typeof res.body.data.token).toBe('string');
+    expect(res.body.data.token).toBeUndefined();
+    expect(res.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^pw_session=.*; Path=\/api\/v1; HttpOnly; SameSite=Strict/i)]),
+    );
     expect(res.body.data.user.email).toBe('new@example.com');
     expect(mockDb.workspace.create).toHaveBeenCalledWith({
       data: { name: 'new@example.com workspace', isPersonal: true },
@@ -143,7 +151,7 @@ describe('POST /api/v1/auth/register', () => {
     expect(res.body.data.user.email).toBe('alice@example.com');
   });
 
-  it('the returned token contains the correct userId', async () => {
+  it('the session cookie contains the correct userId', async () => {
     mockDb.user.findUnique.mockResolvedValue(null);
     mockDb.user.create.mockResolvedValue(TEST_USER);
 
@@ -151,7 +159,7 @@ describe('POST /api/v1/auth/register', () => {
       .post('/api/v1/auth/register')
       .send({ email: 'alice@example.com', password: 'password1234' });
 
-    const payload = jwt.verify(res.body.data.token, process.env.JWT_SECRET);
+    const payload = jwt.verify(getSessionToken(res), process.env.JWT_SECRET);
     expect(payload.sub).toBe(TEST_USER.id);
   });
 });
@@ -166,7 +174,7 @@ describe('POST /api/v1/auth/login', () => {
     app = createApp();
   });
 
-  it('returns 200 and a token for valid credentials', async () => {
+  it('returns 200 and sets a session cookie for valid credentials', async () => {
     mockDb.user.findUnique.mockResolvedValue(TEST_USER);
 
     const res = await request(app)
@@ -174,8 +182,24 @@ describe('POST /api/v1/auth/login', () => {
       .send({ email: 'alice@example.com', password: 'password1234' });
 
     expect(res.status).toBe(200);
-    expect(res.body.data.token).toBeDefined();
+    expect(res.body.data.token).toBeUndefined();
+    expect(res.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^pw_session=.*; Path=\/api\/v1; HttpOnly; SameSite=Strict/i)]),
+    );
     expect(res.body.data.user.id).toBe(TEST_USER.id);
+  });
+
+  it('sets the authentication token in an httpOnly cookie instead of the response body', async () => {
+    mockDb.user.findUnique.mockResolvedValue(TEST_USER);
+
+    const res = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'alice@example.com', password: 'password1234' });
+
+    expect(res.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^pw_session=.*; Path=\/api\/v1; HttpOnly; SameSite=Strict/i)]),
+    );
+    expect(res.body.data.token).toBeUndefined();
   });
 
   it('does not return the password hash on login', async () => {
@@ -295,6 +319,16 @@ describe('Auth middleware (requireAuth)', () => {
 
     expect(res.status).toBe(200);
   });
+
+  it('authenticates with the HttpOnly session cookie', async () => {
+    const validToken = jwt.sign({ sub: 'user-123' }, process.env.JWT_SECRET, { expiresIn: '15m' });
+
+    const res = await request(app)
+      .get('/api/v1/monitors')
+      .set('Cookie', `pw_session=${validToken}`);
+
+    expect(res.status).toBe(200);
+  });
 });
 
 describe('POST /api/v1/auth/logout', () => {
@@ -322,9 +356,12 @@ describe('POST /api/v1/auth/logout', () => {
     // 2. Call logout
     const logoutRes = await request(app)
       .post('/api/v1/auth/logout')
-      .set('Authorization', `Bearer ${token}`);
+      .set('Cookie', `pw_session=${token}`);
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.body.message).toBe('Successfully logged out');
+    expect(logoutRes.headers['set-cookie']).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^pw_session=;.*Expires=/i)]),
+    );
 
     // 3. Attempt to access protected route after logout -> TOKEN_REVOKED
     const postRes = await request(app)

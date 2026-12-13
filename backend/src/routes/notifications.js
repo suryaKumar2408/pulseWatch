@@ -192,7 +192,7 @@ router.patch(
 
 router.post(
   '/channels/:id/test',
-  requireWorkspacePermission('channel:read'),
+  requireWorkspacePermission('channel:update'),
   validateRequest({ params: idParamsSchema }),
   async (req, res) => {
     const db = req.db;
@@ -295,7 +295,7 @@ router.get('/', requireWorkspacePermission('notification:read'), validateRequest
 // ── POST /api/v1/notifications/:id/retry ──────────────────────────────────────
 // Re-triggers delivery for a failed notification
 
-router.post('/:id/retry', requireWorkspacePermission('notification:read'), validateRequest({ params: idParamsSchema }), async (req, res) => {
+router.post('/:id/retry', requireWorkspacePermission('notification:retry'), validateRequest({ params: idParamsSchema }), async (req, res) => {
   const db = req.db;
 
   const notification = await db.notification.findUnique({

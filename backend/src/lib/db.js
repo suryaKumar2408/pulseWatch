@@ -49,7 +49,7 @@ async function disconnectDb() {
  */
 async function pingDb() {
   try {
-    await getDb().$queryRaw`SELECT 1`;
+    await getDb().user.findFirst({ select: { id: true } });
     return true;
   } catch {
     return false;
