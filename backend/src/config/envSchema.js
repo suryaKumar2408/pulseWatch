@@ -84,6 +84,9 @@ const envSchema = z.object({
   MAX_MEMBERS_PER_WORKSPACE: z.coerce.number().int().positive().default(10),
   WORKSPACE_REQUEST_LIMIT: z.coerce.number().int().positive().default(300),
   WORKSPACE_REQUEST_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  DATA_RETENTION_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  DATA_RETENTION_BATCH_SIZE: z.coerce.number().int().min(1).max(10_000).default(500),
+  DATA_RETENTION_TICK_INTERVAL_MS: z.coerce.number().int().positive().default(86_400_000),
   PLATFORM_ADMIN_USER_IDS: z.string().default('').transform((value) => (
     value.split(',').map((id) => id.trim()).filter(Boolean)
   )),

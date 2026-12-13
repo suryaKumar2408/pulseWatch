@@ -157,7 +157,7 @@ describe('Notification System for Monitoring State Changes', () => {
           workspaceId: 'personal_user-notif-001',
           monitorId: MONITOR_ID,
           event: NotificationEvents.MONITOR_DOWN,
-          recipient: 'ops@example.com',
+          recipient: 'EMAIL',
           status: 'PENDING',
         }),
       });
@@ -484,8 +484,9 @@ describe('Notification System for Monitoring State Changes', () => {
     it('retries a failed notification and updates status to DELIVERED upon success', async () => {
       const failedNotif = {
         id: 'notif-failed-retry',
+        userId: USER_ID,
         channel: 'EMAIL',
-        recipient: 'user@example.com',
+        recipient: 'EMAIL',
         subject: 'Test alert',
         body: 'Test body',
         status: 'FAILED',
@@ -493,6 +494,7 @@ describe('Notification System for Monitoring State Changes', () => {
       };
 
       mockDb.notification.findUnique.mockResolvedValue(failedNotif);
+      mockDb.user.findUnique.mockResolvedValue({ id: USER_ID, email: 'user@example.com' });
       mockDb.notification.update.mockImplementation(({ data }) =>
         Promise.resolve({ ...failedNotif, ...data }),
       );
@@ -547,7 +549,7 @@ describe('Notification System for Monitoring State Changes', () => {
       const notif = res.body.data[0];
       expect(notif.event).toBe('MONITOR_DOWN');
       expect(notif.status).toBe('DELIVERED');
-      expect(notif.recipient).toBe('admin@example.com');
+      expect(notif.recipient).toBe('EMAIL');
     });
 
     it('returns 404 when querying notifications for a monitor owned by another user', async () => {
@@ -759,6 +761,7 @@ describe('Notification System for Monitoring State Changes', () => {
       };
 
       mockDb.notification.findUnique.mockResolvedValue(failedNotif);
+      mockDb.user.findUnique.mockResolvedValue({ id: USER_ID, email: 'admin@example.com' });
       mockDb.notification.update.mockImplementation(({ data }) =>
         Promise.resolve({ ...failedNotif, ...data, status: 'DELIVERED' }),
       );

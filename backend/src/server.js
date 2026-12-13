@@ -7,6 +7,9 @@ const { disconnectRedis } = require('./lib/redis');
 const { createHealthCheckWorker, closeHealthCheckQueue } = require('./queue');
 const { getMonitorScheduler } = require('./scheduler');
 const { getMonthlyReportScheduler } = require('./scheduler/monthlyReportScheduler');
+const { getRetentionScheduler } = require('./scheduler/retentionScheduler');
+const { createWorkspaceDeletionWorker } = require('./workspaces/workspaceDeletionWorker');
+const { closeWorkspaceDeletionQueue } = require('./workspaces/workspaceDeletionQueue');
 const createApp = require('./app');
 
 const app = createApp();
@@ -23,10 +26,13 @@ const server = app.listen(config.PORT, () => {
 let worker = null;
 let scheduler = null;
 let reportScheduler = null;
+let retentionScheduler = null;
+let workspaceDeletionWorker = null;
 
 if (config.NODE_ENV !== 'test') {
   if (config.ENABLE_BACKGROUND_WORKER) {
     worker = createHealthCheckWorker();
+    workspaceDeletionWorker = createWorkspaceDeletionWorker();
     logger.info('Health check background worker initialized');
   }
 
@@ -37,6 +43,12 @@ if (config.NODE_ENV !== 'test') {
     scheduler.start();
     reportScheduler = getMonthlyReportScheduler();
     reportScheduler.start();
+    retentionScheduler = getRetentionScheduler({
+      retentionDays: config.DATA_RETENTION_DAYS,
+      batchSize: config.DATA_RETENTION_BATCH_SIZE,
+      tickIntervalMs: config.DATA_RETENTION_TICK_INTERVAL_MS,
+    });
+    retentionScheduler.start();
     logger.info('Monitor scheduler initialized and started');
   }
 }
@@ -95,6 +107,14 @@ async function shutdown(signal) {
         logger.error({ err }, 'Error stopping monthly report scheduler');
       }
     }
+    if (retentionScheduler) {
+      try {
+        await retentionScheduler.stop();
+      } catch {
+        shutdownFailed = true;
+        logger.error('Error stopping data retention scheduler');
+      }
+    }
   }
 
   // 3. Finish accepted API requests before stopping job processing.
@@ -110,10 +130,19 @@ async function shutdown(signal) {
       logger.error({ err }, 'Error closing worker');
     }
   }
+  if (workspaceDeletionWorker) {
+    try {
+      await workspaceDeletionWorker.close();
+    } catch {
+      shutdownFailed = true;
+      logger.error('Error closing workspace deletion worker');
+    }
+  }
 
   // 5. Close queue
   try {
     await closeHealthCheckQueue();
+    await closeWorkspaceDeletionQueue();
     logger.info('Health check queue closed');
   } catch (err) {
     shutdownFailed = true;

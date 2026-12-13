@@ -19,6 +19,7 @@ const WORKSPACE_PERMISSIONS = Object.freeze({
     'member:remove',
     'member:role',
     'workspace:delete',
+    'workspace:export',
   ]),
   MEMBER: Object.freeze([
     'monitor:read',

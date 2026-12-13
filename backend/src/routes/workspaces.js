@@ -15,6 +15,7 @@ const {
   acceptInvitationSchema,
   updateMembershipSchema,
   userIdParamsSchema,
+  deleteWorkspaceSchema,
 } = require('../lib/validators/workspace');
 const { canRemoveOrDemoteOwner } = require('../workspaces/permissions');
 const { createWorkspaceDb } = require('../workspaces/scopedDb');
@@ -29,6 +30,8 @@ const {
   requireWorkspacePermission,
   assertWorkspacePermission,
 } = require('../workspaces/middleware');
+const { enqueueWorkspaceDeletion } = require('../workspaces/workspaceDeletionQueue');
+const { createWorkspaceExport } = require('../workspaces/dataLifecycle');
 
 const router = Router();
 
@@ -106,6 +109,19 @@ router.get('/', requireWorkspacePermission('member:read'), validateRequest(), as
   if (!workspace) throw createError('Workspace not found', 404, 'NOT_FOUND');
   return res.json({ data: workspace });
 });
+
+router.get(
+  '/export',
+  requireWorkspacePermission('workspace:export'),
+  validateRequest(),
+  async (req, res) => {
+    const data = await createWorkspaceExport({ db: getDb(), workspaceId: req.workspaceId });
+    if (!data) throw createError('Workspace not found', 404, 'NOT_FOUND');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Disposition', 'attachment; filename="pulsewatch-workspace-export.json"');
+    return res.json({ data });
+  },
+);
 
 router.post(
   '/invitations',
@@ -219,10 +235,14 @@ router.delete(
 router.delete(
   '/',
   requireWorkspacePermission('workspace:delete'),
-  validateRequest(),
+  validateRequest({ body: deleteWorkspaceSchema }),
   async (req, res) => {
-    await getDb().workspace.delete({ where: { id: req.workspaceId } });
-    return res.status(204).send();
+    const { confirmation } = deleteWorkspaceSchema.parse(req.body);
+    if (confirmation !== req.membership.workspace.name) {
+      throw createError('Workspace name confirmation does not match', 400, 'CONFIRMATION_MISMATCH');
+    }
+    await enqueueWorkspaceDeletion(req.workspaceId);
+    return res.status(202).json({ data: { status: 'queued' } });
   },
 );
 

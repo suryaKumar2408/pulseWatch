@@ -16,9 +16,14 @@ const updateMembershipSchema = z.object({
   role: z.enum(['OWNER', 'MEMBER']),
 }).strict();
 
+const deleteWorkspaceSchema = z.object({
+  confirmation: z.string().trim().min(1).max(100),
+}).strict();
+
 module.exports = {
   createInvitationSchema,
   acceptInvitationSchema,
   updateMembershipSchema,
   userIdParamsSchema,
+  deleteWorkspaceSchema,
 };

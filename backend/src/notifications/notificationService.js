@@ -17,7 +17,7 @@ const { getDb } = require('../lib/db');
 const { defaultRegistry } = require('./providers');
 const logger = require('../lib/logger');
 const { MASKED_SECRET, getVault } = require('../lib/secretVault');
-const { redactSensitive, redactResponseSnippet } = require('../lib/redact');
+const { redactResponseSnippet } = require('../lib/redact');
 const { explainFailure } = require('../lib/explainFailure');
 
 const NOTIFICATION_COOLDOWN_MS = 5 * 60 * 1000;
@@ -30,10 +30,18 @@ const NotificationEvents = Object.freeze({
 });
 
 function maskWebhookRecipient(notification) {
-  if (!notification || !['WEBHOOK', 'SLACK'].includes(notification.channel)) return notification;
-  const sanitized = { ...notification, recipient: MASKED_SECRET };
-  if (typeof sanitized.error === 'string' && notification.recipient) {
+  if (!notification) return notification;
+  const isWebhook = ['WEBHOOK', 'SLACK'].includes(notification.channel);
+  const isEmail = notification.channel === 'EMAIL';
+  if (!isWebhook && !isEmail) return notification;
+  const sanitized = {
+    ...notification,
+    recipient: isWebhook ? MASKED_SECRET : notification.channel,
+  };
+  if (isWebhook && typeof sanitized.error === 'string' && notification.recipient) {
     sanitized.error = sanitized.error.split(notification.recipient).join(MASKED_SECRET);
+  } else if (isEmail && typeof sanitized.error === 'string') {
+    sanitized.error = redactResponseSnippet(sanitized.error, 500);
   }
   return sanitized;
 }
@@ -204,8 +212,7 @@ async function dispatchStateChangeNotification(params = {}) {
       continue;
     }
 
-    const safeRecipient = channelConfig.displayRecipient
-      || (channel === 'EMAIL' ? channelConfig.recipient : (channelConfig.name || channel));
+    const safeRecipient = channel;
     let notificationRecord;
     try {
       notificationRecord = await db.notification.create({
@@ -292,7 +299,7 @@ async function dispatchStateChangeNotification(params = {}) {
       outcomes.push({ notification: updated, delivered: true });
     } catch (deliveryErr) {
       const safeError = channel === 'EMAIL'
-        ? String(redactSensitive(deliveryErr.message || 'Delivery error')).slice(0, 500)
+        ? String(redactResponseSnippet(deliveryErr.message || 'Delivery error', 500))
         : 'Notification delivery failed';
       logger.error({ notificationId: notificationRecord.id, monitorId: monitor.id, channel, err: 'Notification delivery failed' },
         'Notification delivery failed — recorded for recovery');
@@ -390,6 +397,9 @@ async function retryNotification(notificationId, options = {}) {
       if (!signing) throw new Error('Notification channel secret not found');
       signingSecret = vault.decrypt(signing);
     }
+  } else if (notification.channel === 'EMAIL') {
+    const user = await db.user.findUnique({ where: { id: notification.userId } });
+    recipient = user?.email;
   }
 
   try {
@@ -420,7 +430,7 @@ async function retryNotification(notificationId, options = {}) {
     return { notification: updated, delivered: true };
   } catch (err) {
     const safeError = notification.channel === 'EMAIL'
-      ? String(redactSensitive(err.message || 'Retry delivery error')).slice(0, 500)
+      ? String(redactResponseSnippet(err.message || 'Retry delivery error', 500))
       : 'Notification delivery failed';
     const updated = await db.notification.update({
       where: { id: notification.id },
