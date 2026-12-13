@@ -12,8 +12,13 @@ const {
 } = require('../lib/validators/client');
 const { createMonitorSchema } = require('../lib/validators/monitor');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
+const { getRedis } = require('../lib/redis');
 const { presets } = require('../clients/monitorPresets');
 const { summarizeClient } = require('../clients/summarizeClient');
+const {
+  createStatusPageSchema,
+  updateStatusPageSchema,
+} = require('../lib/validators/statusPage');
 const {
   requireWorkspaceScope,
   requireWorkspacePermission,
@@ -92,6 +97,78 @@ router.patch(
       data,
     });
     return res.json({ data: client });
+  },
+);
+
+router.post(
+  '/:id/status-page',
+  requireWorkspacePermission('client:manage'),
+  validateRequest({ params: clientIdParamsSchema, body: createStatusPageSchema }),
+  async (req, res) => {
+    const client = await req.db.client.findFirst({ where: { id: req.params.id } });
+    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+
+    const existing = await req.db.statusPage.findFirst({ where: { clientId: client.id } });
+    if (existing) {
+      throw createError('This client already has a status page', 409, 'STATUS_PAGE_EXISTS');
+    }
+
+    const data = createStatusPageSchema.parse(req.body);
+    try {
+      const statusPage = await req.db.statusPage.create({
+        data: { ...data, clientId: client.id },
+      });
+      await getRedis().del(`public-status:${statusPage.slug}`);
+      return res.status(201).json({ data: statusPage });
+    } catch (error) {
+      if (error.code === 'P2002') {
+        throw createError('A status page already exists for this client or slug', 409, 'STATUS_PAGE_CONFLICT');
+      }
+      throw error;
+    }
+  },
+);
+
+router.get(
+  '/:id/status-page',
+  requireWorkspacePermission('client:read'),
+  validateRequest({ params: clientIdParamsSchema }),
+  async (req, res) => {
+    const client = await req.db.client.findFirst({ where: { id: req.params.id } });
+    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+    const statusPage = await req.db.statusPage.findFirst({ where: { clientId: client.id } });
+    if (!statusPage) throw createError('Status page not found', 404, 'NOT_FOUND');
+    return res.json({ data: statusPage });
+  },
+);
+
+router.patch(
+  '/:id/status-page',
+  requireWorkspacePermission('client:manage'),
+  validateRequest({ params: clientIdParamsSchema, body: updateStatusPageSchema }),
+  async (req, res) => {
+    const client = await req.db.client.findFirst({ where: { id: req.params.id } });
+    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+    const existing = await req.db.statusPage.findFirst({ where: { clientId: client.id } });
+    if (!existing) throw createError('Status page not found', 404, 'NOT_FOUND');
+
+    const data = updateStatusPageSchema.parse(req.body);
+    try {
+      const statusPage = await req.db.statusPage.update({
+        where: { id: existing.id },
+        data,
+      });
+      await getRedis().del(`public-status:${existing.slug}`);
+      if (statusPage.slug !== existing.slug) {
+        await getRedis().del(`public-status:${statusPage.slug}`);
+      }
+      return res.json({ data: statusPage });
+    } catch (error) {
+      if (error.code === 'P2002') {
+        throw createError('A status page with this slug already exists', 409, 'STATUS_PAGE_CONFLICT');
+      }
+      throw error;
+    }
   },
 );
 

@@ -53,6 +53,7 @@ model Workspace {
   notifications        Notification[]
   notificationChannels NotificationChannelEndpoint[]
   clients              Client[]
+  statusPages          StatusPage[]
 }
 
 model Membership {
@@ -98,6 +99,25 @@ model Client {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   monitors  Monitor[]
+  statusPage StatusPage?
+
+  @@index([workspaceId])
+}
+
+model StatusPage {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  clientId     String   @unique
+  slug         String   @unique
+  title        String
+  accentColor  String   @default("#3b82f6")
+  supportEmail String?
+  published    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client    Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
 }
