@@ -235,3 +235,48 @@ describe('GET /api/health/ready', () => {
   });
 });
 
+describe('GET /health and /ready deployment probes', () => {
+  let app;
+
+  beforeEach(() => {
+    app = createApp();
+  });
+
+  it('returns a dependency-independent, unauthenticated liveness response', async () => {
+    const res = await request(app).get('/health');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+    expect(pingDb).not.toHaveBeenCalled();
+    expect(pingRedis).not.toHaveBeenCalled();
+  });
+
+  it('returns readiness when PostgreSQL and Redis respond successfully', async () => {
+    pingDb.mockResolvedValue(true);
+    pingRedis.mockResolvedValue(true);
+
+    const res = await request(app).get('/ready');
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ready' });
+    expect(pingDb).toHaveBeenCalledTimes(1);
+    expect(pingRedis).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['PostgreSQL reports unavailable', () => pingDb.mockResolvedValue(false), () => pingRedis.mockResolvedValue(true)],
+    ['Redis reports unavailable', () => pingDb.mockResolvedValue(true), () => pingRedis.mockResolvedValue(false)],
+    ['PostgreSQL probe rejects', () => pingDb.mockRejectedValue(new Error('database secret')), () => pingRedis.mockResolvedValue(true)],
+    ['Redis probe rejects', () => pingDb.mockResolvedValue(true), () => pingRedis.mockRejectedValue(new Error('redis secret'))],
+  ])('returns a generic 503 when %s', async (_case, setupDb, setupRedis) => {
+    setupDb();
+    setupRedis();
+
+    const res = await request(app).get('/ready');
+
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual({ status: 'not_ready' });
+    expect(JSON.stringify(res.body)).not.toMatch(/secret|postgres|redis|database/i);
+  });
+});
+

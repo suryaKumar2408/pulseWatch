@@ -20,10 +20,11 @@ cd pulseWatch
 cp .env.example .env
 ```
 
-Edit `.env` and set a secure `JWT_SECRET`:
+Edit `.env` and set separate random `POSTGRES_PASSWORD` and `JWT_SECRET` values:
 
 ```bash
-node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+openssl rand -hex 32
+openssl rand -hex 32
 ```
 
 ### 2. Start services
@@ -34,21 +35,49 @@ docker compose up
 
 Services start in dependency order:
 1. PostgreSQL and Redis (with health checks)
-2. Backend (runs migrations, then starts)
-3. Frontend (nginx serving the React SPA)
+2. API (runs migrations, then starts)
+3. Scheduler and worker (start after the API is ready)
+4. Frontend (nginx serving the React SPA)
 
 | Service  | URL                      |
 |----------|--------------------------|
-| Frontend | http://localhost:80       |
+| Frontend | http://localhost:8080     |
 | Backend  | http://localhost:3000     |
-| Health   | http://localhost:3000/api/health |
+| Health   | http://localhost:3000/health |
+| Ready    | http://localhost:3000/ready |
 
 ### 3. Tear down
 
 ```bash
 docker compose down        # Stop services
-docker compose down -v     # Stop and delete volumes (loses all data)
+docker compose down -v     # Destructive: also removes database and Redis data
 ```
+
+---
+
+## Deploy on a VPS
+
+Use a Linux VPS with Docker Engine and Compose v2. Copy `.env.example` to `.env`,
+set strong, separate `POSTGRES_PASSWORD` and `JWT_SECRET` values, and set
+`CORS_ORIGIN` to the frontend's public HTTPS origin. Keep `.env` private and
+never bake credentials into an image.
+
+Start and verify the production services:
+
+```bash
+docker compose up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:3000/health
+curl -fsS http://127.0.0.1:3000/ready
+```
+
+The API, PostgreSQL, Redis, and frontend host ports bind to loopback by default;
+PostgreSQL and Redis are not exposed publicly. Put a TLS reverse proxy such as
+Caddy in front of `127.0.0.1:8080`, and allow only ports 80/443 through the VPS
+firewall. PostgreSQL and Redis data persist in named volumes. Back up PostgreSQL
+with `bash scripts/backup.sh`; see
+[docs/OPERATIONS.md](docs/OPERATIONS.md) for deployment, backup, and restore
+procedures.
 
 ---
 

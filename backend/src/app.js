@@ -101,6 +101,8 @@ function createApp() {
 
   // ── Routes ───────────────────────────────────────────────────────────────
   app.use('/api/health', healthRouter);
+  app.get('/health', healthRouter.livenessHandler);
+  app.get('/ready', healthRouter.readinessHandler);
 
   // Versioned API
   app.use('/api/v1/auth',          authRouter);
