@@ -6,6 +6,7 @@ const { disconnectDb } = require('./lib/db');
 const { disconnectRedis } = require('./lib/redis');
 const { createHealthCheckWorker, closeHealthCheckQueue } = require('./queue');
 const { getMonitorScheduler } = require('./scheduler');
+const { getMonthlyReportScheduler } = require('./scheduler/monthlyReportScheduler');
 const createApp = require('./app');
 
 const app = createApp();
@@ -21,6 +22,7 @@ const server = app.listen(config.PORT, () => {
 
 let worker = null;
 let scheduler = null;
+let reportScheduler = null;
 
 if (config.NODE_ENV !== 'test') {
   if (config.ENABLE_BACKGROUND_WORKER) {
@@ -33,6 +35,8 @@ if (config.NODE_ENV !== 'test') {
       tickIntervalMs: config.SCHEDULER_TICK_INTERVAL_MS,
     });
     scheduler.start();
+    reportScheduler = getMonthlyReportScheduler();
+    reportScheduler.start();
     logger.info('Monitor scheduler initialized and started');
   }
 }
@@ -81,6 +85,15 @@ async function shutdown(signal) {
     } catch (err) {
       shutdownFailed = true;
       logger.error({ err }, 'Error stopping scheduler');
+    }
+    if (reportScheduler) {
+      try {
+        await reportScheduler.stop();
+        logger.info('Monthly report scheduler stopped');
+      } catch (err) {
+        shutdownFailed = true;
+        logger.error({ err }, 'Error stopping monthly report scheduler');
+      }
     }
   }
 

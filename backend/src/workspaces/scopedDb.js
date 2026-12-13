@@ -12,6 +12,7 @@ const TENANT_MODELS = new Set([
   'client',
   'statusPage',
   'maintenanceWindow',
+  'monthlyReportDelivery',
 ]);
 
 const SCOPED_METHODS = new Set([
