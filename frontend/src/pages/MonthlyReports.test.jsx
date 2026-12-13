@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MonthlyReports from './MonthlyReports';
 import api from '../lib/api';
 
@@ -48,6 +48,8 @@ function report(canManageReports) {
 }
 
 describe('MonthlyReports', () => {
+  afterEach(cleanup);
+
   beforeEach(() => {
     vi.clearAllMocks();
     api.get.mockImplementation((path) => {
@@ -96,5 +98,71 @@ describe('MonthlyReports', () => {
       });
     });
     expect(toast.success).toHaveBeenCalledWith('Monthly report sent');
+  });
+
+  it('updates the monthly email toggle for the selected client', async () => {
+    api.patch.mockResolvedValue({
+      data: { data: { id: 'client-1', monthlyReportsEnabled: false } },
+    });
+
+    render(
+      <MemoryRouter>
+        <MonthlyReports />
+      </MemoryRouter>,
+    );
+
+    const reportToggle = await screen.findByRole('switch', { name: 'Enable monthly client reports' });
+    expect(reportToggle).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(reportToggle);
+
+    await waitFor(() => {
+      expect(api.patch).toHaveBeenCalledWith(
+        '/api/reports/clients/client-1/settings',
+        { enabled: false },
+      );
+    });
+    expect(reportToggle).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('loads the monthly preview for the client selected from the workspace list', async () => {
+    const secondClient = { id: 'client-2', name: 'Beta', monthlyReportsEnabled: false };
+    api.get.mockImplementation((path) => {
+      if (path === '/api/clients') {
+        return Promise.resolve({ data: { data: [client, secondClient] } });
+      }
+      const selectedReport = report(true);
+      if (path.startsWith('/api/reports/clients/client-2')) {
+        selectedReport.client = secondClient;
+        selectedReport.report.uptimePercentage = 99.9;
+      }
+      return Promise.resolve({ data: { data: selectedReport } });
+    });
+
+    render(
+      <MemoryRouter>
+        <MonthlyReports />
+      </MemoryRouter>,
+    );
+
+    await screen.findByText('Workspace: Acme Workspace');
+    fireEvent.change(screen.getByLabelText('Client'), { target: { value: 'client-2' } });
+
+    expect(await screen.findByText('Beta — February 2024')).toBeInTheDocument();
+    expect(screen.getByText('99.9%')).toBeInTheDocument();
+  });
+
+  it('shows a useful error when sending a report fails', async () => {
+    api.post.mockRejectedValue({
+      response: { data: { error: { message: 'Client contact email is missing.' } } },
+    });
+
+    render(
+      <MemoryRouter>
+        <MonthlyReports />
+      </MemoryRouter>,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: /send now/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Client contact email is missing.');
   });
 });

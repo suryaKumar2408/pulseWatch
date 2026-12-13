@@ -17,6 +17,7 @@ import api from '../lib/api';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import NotificationChannels from './NotificationChannels';
 
 const WEBHOOK_SAMPLE_SCHEMA = `{
   "event": "MONITOR_DOWN | MONITOR_RECOVERED",
@@ -361,6 +362,9 @@ export default function Settings() {
               {WEBHOOK_SAMPLE_SCHEMA}
             </pre>
           </div>
+        </div>
+        <div className="settings-section-body">
+          <NotificationChannels />
         </div>
       </div>
 

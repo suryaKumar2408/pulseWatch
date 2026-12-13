@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import api from '../lib/api';
 import StatusBadge from '../components/ui/StatusBadge';
 import StatusPageSettings from './StatusPageSettings';
+import ClientMaintenance from './ClientMaintenance';
 import './Clients.css';
 
 const PRESETS = [
@@ -513,6 +514,7 @@ function ClientDetail({ clientId, openWizard }) {
         statusPage={statusPage}
         onSaved={setStatusPage}
       />
+      <ClientMaintenance clientId={clientId} />
 
       <section className="client-detail-section" aria-labelledby="client-monitors-title">
         <div className="client-section-heading">
