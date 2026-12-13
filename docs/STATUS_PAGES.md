@@ -5,6 +5,12 @@ Each client can have one status page. Create or read it at
 These management routes require workspace membership; writes require the
 `client:manage` permission.
 
+The client detail page provides the owner settings for the page: slug
+availability check, title, accent color, support email, publish toggle, public
+link copy, and a live preview. The authenticated availability check is
+`GET /api/clients/:clientId/status-page/slug-availability?slug=...`; it returns
+only an `available` boolean and treats the client's current slug as available.
+
 The create and update fields are:
 
 - `slug`: 3-40 lowercase letters, digits, or hyphens. Reserved route names cannot
@@ -24,6 +30,12 @@ windows, including incomplete days. A monitor under an active monitor- or
 client-level maintenance window has status `MAINTENANCE` and a `maintenance`
 object with its time range, timezone, and optional reason. The response is
 cached in Redis for 30 seconds.
+
+The public frontend route is `/status/:slug`; it shows a text-labelled overall
+status, service statuses, tooltip-labelled 90-day uptime bars, active
+maintenance notices, recent incidents, and a small PulseWatch footer link.
+Statuses are conveyed with text as well as color, and the page is responsive
+on narrow screens. All page and monitor names are rendered as plain text.
 
 Public responses never include monitor URLs, internal IDs, support email,
 workspace/client/user data, failure hints, response snippets, or incident causes.
