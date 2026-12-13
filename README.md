@@ -128,8 +128,12 @@ npm test                 # Run frontend tests
 npm run test:coverage    # Run with coverage report
 ```
 
-Backend tests use mocks — no real database or Redis required. GitHub Actions runs
-lint and tests for both packages on every push and pull request.
+Backend tests use mocks except for the seeded workspace migration integration
+test, which runs against PostgreSQL in GitHub Actions. Lint and tests run for
+both packages on every push and pull request.
+
+Workspace roles, API selection, migration backup, and rollback procedures are
+documented in [docs/WORKSPACES.md](docs/WORKSPACES.md).
 
 ---
 

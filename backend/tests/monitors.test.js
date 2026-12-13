@@ -41,6 +41,7 @@ const AUTH_HEADER = `Bearer ${makeToken()}`;
 
 const MONITOR_FIXTURE = {
   id:                   'monitor-001',
+  workspaceId:          'personal_user-abc-001',
   userId:               USER_ID,
   name:                 'My API',
   url:                  'https://example.com/health',
@@ -143,7 +144,7 @@ describe('POST /api/v1/monitors', () => {
     expect(mockDb.secret.findFirst).toHaveBeenCalledWith({
       where: {
         id: 'header-secret-1',
-        userId: USER_ID,
+        workspaceId: 'personal_user-abc-001',
         kind: 'MONITOR_CUSTOM_HEADER',
       },
       select: { id: true },
@@ -176,7 +177,7 @@ describe('POST /api/v1/monitors', () => {
       notificationChannelsConfigured: true,
     }));
     expect(mockDb.notificationChannelEndpoint.findMany).toHaveBeenCalledWith({
-      where: { id: { in: ['channel-owned'] }, userId: USER_ID },
+      where: { id: { in: ['channel-owned'] }, workspaceId: 'personal_user-abc-001' },
       select: { id: true },
     });
   });
@@ -362,7 +363,7 @@ describe('GET /api/v1/monitors', () => {
     expect(res.body.pagination.totalPages).toBe(1);
   });
 
-  it('scopes the query to the authenticated user', async () => {
+  it('scopes the query to the selected workspace', async () => {
     mockDb.monitor.findMany.mockResolvedValue([]);
     mockDb.monitor.count.mockResolvedValue(0);
 
@@ -371,7 +372,7 @@ describe('GET /api/v1/monitors', () => {
       .set('Authorization', AUTH_HEADER);
 
     const [findManyArg] = mockDb.monitor.findMany.mock.calls[0];
-    expect(findManyArg.where.userId).toBe(USER_ID);
+    expect(findManyArg.where.workspaceId).toBe('personal_user-abc-001');
   });
 
   it('applies status filter when provided', async () => {
@@ -462,7 +463,7 @@ describe('GET /api/v1/monitors/:id', () => {
     expect(res.body.data.id).toBe(MONITOR_FIXTURE.id);
   });
 
-  it('always scopes the query by userId', async () => {
+  it('always scopes the query by workspaceId', async () => {
     mockDb.monitor.findFirst.mockResolvedValue(MONITOR_FIXTURE);
 
     await request(app)
@@ -470,7 +471,7 @@ describe('GET /api/v1/monitors/:id', () => {
       .set('Authorization', AUTH_HEADER);
 
     const [findFirstArg] = mockDb.monitor.findFirst.mock.calls[0];
-    expect(findFirstArg.where.userId).toBe(USER_ID);
+    expect(findFirstArg.where.workspaceId).toBe('personal_user-abc-001');
     expect(findFirstArg.where.id).toBe(MONITOR_FIXTURE.id);
   });
 
@@ -691,7 +692,7 @@ describe('Ownership isolation', () => {
   });
 
   it('user A cannot read monitors belonging to user B', async () => {
-    // DB returns null because the userId scoping filters it out
+    // The scoped repository filters out data from other workspaces.
     mockDb.monitor.findFirst.mockResolvedValue(null);
 
     const userBToken = `Bearer ${makeToken(OTHER_UID)}`;
@@ -699,9 +700,9 @@ describe('Ownership isolation', () => {
       .get(`/api/v1/monitors/${MONITOR_FIXTURE.id}`)
       .set('Authorization', userBToken);
 
-    // We verify the WHERE clause contains the requesting user's ID
+    // Verify the repository scopes to the caller's workspace.
     const [findArg] = mockDb.monitor.findFirst.mock.calls[0];
-    expect(findArg.where.userId).toBe(OTHER_UID); // scoped to user B, not user A
+    expect(findArg.where.workspaceId).toBe('personal_user-abc-002');
     expect(res.status).toBe(404);
   });
 
@@ -715,6 +716,6 @@ describe('Ownership isolation', () => {
       .set('Authorization', userBToken);
 
     const [findManyArg] = mockDb.monitor.findMany.mock.calls[0];
-    expect(findManyArg.where.userId).toBe(OTHER_UID);
+    expect(findManyArg.where.workspaceId).toBe('personal_user-abc-002');
   });
 });

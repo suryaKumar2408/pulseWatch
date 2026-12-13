@@ -3,7 +3,6 @@
 const { Router } = require('express');
 
 const logger = require('../lib/logger');
-const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { createMonitorSchema, updateMonitorSchema, listMonitorsSchema } = require('../lib/validators/monitor');
@@ -15,12 +14,17 @@ const { getMonitorAnalytics } = require('../analytics/analyticsService');
 const { maskWebhookRecipient } = require('../notifications/notificationService');
 const { validateUrlSsrf } = require('../lib/ssrf');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
+const {
+  requireWorkspaceScope,
+  requireWorkspacePermission,
+} = require('../workspaces/middleware');
 
 const router = Router();
 
 // All monitor routes require authentication.
 // req.user.id is set by requireAuth and scopes every query.
-router.use(requireAuth);
+router.use(requireAuth, requireWorkspaceScope);
+router.workspaceScoped = true;
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -42,11 +46,11 @@ async function assertUrlSafe(url, ssrfOptions) {
 /**
  * Fetches a monitor owned by the requesting user, or throws 404.
  */
-async function requireMonitorOwnership(db, monitorId, userId) {
+async function requireMonitorOwnership(db, monitorId, userId, workspaceId) {
   const monitor = await db.monitor.findFirst({
     where: { id: monitorId, userId },
   });
-  if (!monitor) {
+  if (!monitor || (monitor.workspaceId && monitor.workspaceId !== workspaceId)) {
     throw createError('Monitor not found', 404, 'NOT_FOUND');
   }
   return monitor;
@@ -75,12 +79,12 @@ async function assertNotificationChannels(db, channelIds, userId) {
 
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
-router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res) => {
+router.post('/', requireWorkspacePermission('monitor:manage'), validateRequest({ body: createMonitorSchema }), async (req, res) => {
   const data = createMonitorSchema.parse(req.body);
 
   await assertUrlSafe(data.url);
 
-  const db = getDb();
+  const db = req.db;
   await assertMonitorSecret(db, data.authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
   await assertMonitorSecret(db, data.headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
   await assertNotificationChannels(db, data.notificationChannelIds, req.user.id);
@@ -104,7 +108,7 @@ router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res
 
 // ── GET /api/v1/monitors ──────────────────────────────────────────────────────
 
-router.get('/', validateRequest({ query: listMonitorsSchema }), async (req, res) => {
+router.get('/', requireWorkspacePermission('monitor:read'), validateRequest({ query: listMonitorsSchema }), async (req, res) => {
   const { page, limit, status, enabled, sort, order } = listMonitorsSchema.parse(req.query);
 
   const where = { userId: req.user.id };
@@ -113,7 +117,7 @@ router.get('/', validateRequest({ query: listMonitorsSchema }), async (req, res)
 
   const skip = (page - 1) * limit;
 
-  const db = getDb();
+  const db = req.db;
   const [monitors, total] = await Promise.all([
     db.monitor.findMany({
       where,
@@ -137,9 +141,9 @@ router.get('/', validateRequest({ query: listMonitorsSchema }), async (req, res)
 
 // ── GET /api/v1/monitors/:id ──────────────────────────────────────────────────
 
-router.get('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
-  const db = getDb();
-  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id);
+router.get('/:id', requireWorkspacePermission('monitor:read'), validateRequest({ params: idParamsSchema }), async (req, res) => {
+  const db = req.db;
+  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
   return res.json({ data: monitor });
 });
 
@@ -148,9 +152,9 @@ router.get('/:id', validateRequest({ params: idParamsSchema }), async (req, res)
 async function handleGetChecks(req, res) {
   const { page, limit, success, from, to, order } = listChecksSchema.parse(req.query);
 
-  const db = getDb();
+  const db = req.db;
   // Ensure the monitor exists and is owned by the authenticated user
-  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id);
+  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
 
   const where = {
     monitorId: monitor.id,
@@ -189,17 +193,17 @@ async function handleGetChecks(req, res) {
   });
 }
 
-router.get('/:id/checks', validateRequest({ params: idParamsSchema, query: listChecksSchema }), handleGetChecks);
-router.get('/:id/history', validateRequest({ params: idParamsSchema, query: listChecksSchema }), handleGetChecks);
+router.get('/:id/checks', requireWorkspacePermission('monitor:read'), validateRequest({ params: idParamsSchema, query: listChecksSchema }), handleGetChecks);
+router.get('/:id/history', requireWorkspacePermission('monitor:read'), validateRequest({ params: idParamsSchema, query: listChecksSchema }), handleGetChecks);
 
 // ── GET /api/v1/monitors/:id/incidents ────────────────────────────────────────
 
-router.get('/:id/incidents', validateRequest({ params: idParamsSchema, query: listIncidentsSchema }), async (req, res) => {
+router.get('/:id/incidents', requireWorkspacePermission('monitor:read'), validateRequest({ params: idParamsSchema, query: listIncidentsSchema }), async (req, res) => {
   const { page, limit, status, order } = listIncidentsSchema.parse(req.query);
 
-  const db = getDb();
+  const db = req.db;
   // Ensure the monitor exists and is owned by the authenticated user
-  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id);
+  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
 
   const where = {
     monitorId: monitor.id,
@@ -234,12 +238,12 @@ router.get('/:id/incidents', validateRequest({ params: idParamsSchema, query: li
 
 // ── GET /api/v1/monitors/:id/notifications ────────────────────────────────────
 
-router.get('/:id/notifications', validateRequest({ params: idParamsSchema, query: listNotificationsSchema }), async (req, res) => {
+router.get('/:id/notifications', requireWorkspacePermission('monitor:read'), validateRequest({ params: idParamsSchema, query: listNotificationsSchema }), async (req, res) => {
   const { page, limit, status, event, order } = listNotificationsSchema.parse(req.query);
 
-  const db = getDb();
+  const db = req.db;
   // Ownership verification
-  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id);
+  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
 
   const where = {
     monitorId: monitor.id,
@@ -273,12 +277,12 @@ router.get('/:id/notifications', validateRequest({ params: idParamsSchema, query
 
 // ── GET /api/v1/monitors/:id/analytics ────────────────────────────────────────
 
-router.get('/:id/analytics', validateRequest({ params: idParamsSchema, query: analyticsQuerySchema }), async (req, res) => {
+router.get('/:id/analytics', requireWorkspacePermission('monitor:read'), validateRequest({ params: idParamsSchema, query: analyticsQuerySchema }), async (req, res) => {
   const { period, from, to } = analyticsQuerySchema.parse(req.query);
 
-  const db = getDb();
+  const db = req.db;
   // Ownership check
-  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id);
+  const monitor = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
 
   const analytics = await getMonitorAnalytics(db, {
     monitorId: monitor.id,
@@ -294,7 +298,7 @@ router.get('/:id/analytics', validateRequest({ params: idParamsSchema, query: an
 
 // ── PATCH /api/v1/monitors/:id ────────────────────────────────────────────────
 
-router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonitorSchema }), async (req, res) => {
+router.patch('/:id', requireWorkspacePermission('monitor:manage'), validateRequest({ params: idParamsSchema, body: updateMonitorSchema }), async (req, res) => {
   const data = updateMonitorSchema.parse(req.body);
 
   // Validate new URL if being changed
@@ -302,10 +306,10 @@ router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonit
     await assertUrlSafe(data.url);
   }
 
-  const db = getDb();
+  const db = req.db;
 
   // Ownership check — ensures we update only records owned by this user
-  const existing = await requireMonitorOwnership(db, req.params.id, req.user.id);
+  const existing = await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
   const authSecretId = data.authSecretId === undefined
     ? existing.authSecretId
     : data.authSecretId;
@@ -354,11 +358,11 @@ router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonit
 
 // ── DELETE /api/v1/monitors/:id ───────────────────────────────────────────────
 
-router.delete('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
-  const db = getDb();
+router.delete('/:id', requireWorkspacePermission('monitor:manage'), validateRequest({ params: idParamsSchema }), async (req, res) => {
+  const db = req.db;
 
   // Ownership check before deletion
-  await requireMonitorOwnership(db, req.params.id, req.user.id);
+  await requireMonitorOwnership(db, req.params.id, req.user.id, req.workspaceId);
 
   await db.monitor.delete({ where: { id: req.params.id } });
 

@@ -47,7 +47,14 @@ describe('API authentication characterization', () => {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(async ({ data }) => ({ id: 'auth-user-1', ...data })),
       },
+      workspace: {
+        create: jest.fn().mockResolvedValue({ id: 'workspace-auth-1' }),
+      },
+      membership: {
+        create: jest.fn().mockResolvedValue({}),
+      },
     };
+    db.$transaction = jest.fn((callback) => callback(db));
     getDb.mockReturnValue(db);
 
     const response = await request(createApp())
@@ -151,6 +158,14 @@ describe('API authentication characterization', () => {
 describe('API security baseline gaps', () => {
   it('rejects unknown query fields on protected routes', async () => {
     const token = jwt.sign({ sub: 'user-1' }, process.env.JWT_SECRET, { expiresIn: '15m' });
+    getDb.mockReturnValue({
+      membership: {
+        findFirst: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-a',
+          role: 'OWNER',
+        }),
+      },
+    });
     const response = await request(createApp())
       .get('/api/v1/analytics?unexpected=true')
       .set('Authorization', `Bearer ${token}`);
@@ -258,7 +273,14 @@ describe('API security baseline gaps', () => {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(async ({ data }) => ({ id: 'auth-user-2', ...data })),
       },
+      workspace: {
+        create: jest.fn().mockResolvedValue({ id: 'workspace-auth-2' }),
+      },
+      membership: {
+        create: jest.fn().mockResolvedValue({}),
+      },
     };
+    db.$transaction = jest.fn((callback) => callback(db));
     getDb.mockReturnValue(db);
 
     const response = await request(createApp())

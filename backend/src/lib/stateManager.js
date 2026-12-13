@@ -223,6 +223,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
       const savedCheck = await tx.checkResult.create({
         data: {
           ...(checkResult.id ? { id: checkResult.id } : {}),
+          workspaceId:    monitor.workspaceId || `personal_${monitor.userId}`,
           monitorId:      monitor.id,
           userId:         monitor.userId,
           success:        Boolean(checkResult.success),
@@ -262,6 +263,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
     const savedCheck = await tx.checkResult.create({
       data: {
         ...(checkResult.id ? { id: checkResult.id } : {}),
+        workspaceId:    monitor.workspaceId || `personal_${monitor.userId}`,
         monitorId:      monitor.id,
         userId:         monitor.userId,
         success:        Boolean(checkResult.success),
@@ -314,6 +316,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         if (!existingOpen) {
           incident = await tx.incident.create({
             data: {
+              workspaceId:    monitor.workspaceId || `personal_${monitor.userId}`,
               monitorId:       monitor.id,
               userId:          monitor.userId,
               status:          'OPEN',

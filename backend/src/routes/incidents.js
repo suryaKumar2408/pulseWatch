@@ -1,24 +1,28 @@
 'use strict';
 
 const { Router } = require('express');
-const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { listIncidentsSchema } = require('../lib/validators/incident');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 const { explainFailure } = require('../lib/explainFailure');
 const { maskWebhookRecipient } = require('../notifications/notificationService');
+const {
+  requireWorkspaceScope,
+  requireWorkspacePermission,
+} = require('../workspaces/middleware');
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireWorkspaceScope);
+router.workspaceScoped = true;
 
 // ── GET /api/v1/incidents ─────────────────────────────────────────────────────
 // Returns incidents across all monitors belonging to the authenticated user
 
-router.get('/', validateRequest({ query: listIncidentsSchema }), async (req, res) => {
+router.get('/', requireWorkspacePermission('incident:read'), validateRequest({ query: listIncidentsSchema }), async (req, res) => {
   const { page, limit, status, monitorId, order } = listIncidentsSchema.parse(req.query);
 
-  const db = getDb();
+  const db = req.db;
 
   const where = {
     userId: req.user.id,
@@ -68,8 +72,8 @@ router.get('/', validateRequest({ query: listIncidentsSchema }), async (req, res
   });
   
   // ── GET /api/v1/incidents/:id ──────────────────────────────────────────────────
-  router.get('/:id', validateRequest({ params: idParamsSchema }), async (req, res) => {
-  const db = getDb();
+  router.get('/:id', requireWorkspacePermission('incident:read'), validateRequest({ params: idParamsSchema }), async (req, res) => {
+  const db = req.db;
   const incident = await db.incident.findFirst({
     where: { id: req.params.id, userId: req.user.id },
     include: {
@@ -84,7 +88,7 @@ router.get('/', validateRequest({ query: listIncidentsSchema }), async (req, res
     },
   });
 
-  if (!incident) {
+  if (!incident || (incident.workspaceId && incident.workspaceId !== req.workspaceId)) {
     return res.status(404).json({
       error: {
         code: 'NOT_FOUND',

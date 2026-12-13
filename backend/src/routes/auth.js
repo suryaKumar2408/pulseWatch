@@ -60,8 +60,24 @@ router.post('/register', authRateLimiter, validateRequest({ body: registerSchema
 
   const hashedPassword = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
 
-  const user = await db.user.create({
-    data: { email, password: hashedPassword },
+  const user = await db.$transaction(async (tx) => {
+    const createdUser = await tx.user.create({
+      data: { email, password: hashedPassword },
+    });
+    const workspace = await tx.workspace.create({
+      data: {
+        name: `${email} workspace`,
+        isPersonal: true,
+      },
+    });
+    await tx.membership.create({
+      data: {
+        workspaceId: workspace.id,
+        userId: createdUser.id,
+        role: 'OWNER',
+      },
+    });
+    return createdUser;
   });
 
   const token = signToken(user.id);

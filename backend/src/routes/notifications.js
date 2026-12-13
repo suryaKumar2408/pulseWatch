@@ -1,7 +1,6 @@
 'use strict';
 
 const { Router } = require('express');
-const { getDb } = require('../lib/db');
 const { getVault, MASKED_SECRET } = require('../lib/secretVault');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
@@ -14,10 +13,16 @@ const { defaultRegistry } = require('../notifications/providers');
 const { validateSlackHook, validateWebhookUrl } = require('../notifications/providers');
 const { createNotificationChannelSchema } = require('../lib/validators/notification');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
+const {
+  requireWorkspaceScope,
+  requireWorkspacePermission,
+  assertWorkspacePermission,
+} = require('../workspaces/middleware');
 
 const router = Router();
 
-router.use(requireAuth);
+router.use(requireAuth, requireWorkspaceScope);
+router.workspaceScoped = true;
 
 const CHANNEL_SECRET_KINDS = Object.freeze({
   SLACK: { target: 'SLACK_WEBHOOK_URL' },
@@ -53,17 +58,17 @@ async function readSecret(db, secretId, userId) {
   return getVault().decrypt(record);
 }
 
-router.get('/channels', validateRequest(), async (req, res) => {
-  const channels = await getDb().notificationChannelEndpoint.findMany({
+router.get('/channels', requireWorkspacePermission('channel:read'), validateRequest(), async (req, res) => {
+  const channels = await req.db.notificationChannelEndpoint.findMany({
     where: { userId: req.user.id },
     orderBy: { createdAt: 'desc' },
   });
   return res.json({ data: channels.map(channelResponse) });
 });
 
-router.post('/channels', validateRequest({ body: createNotificationChannelSchema }), async (req, res) => {
+router.post('/channels', requireWorkspacePermission('channel:update'), validateRequest({ body: createNotificationChannelSchema }), async (req, res) => {
   const data = createNotificationChannelSchema.parse(req.body);
-  const db = getDb();
+  const db = req.db;
   const secretKinds = CHANNEL_SECRET_KINDS[data.channel];
   if (secretKinds?.target) {
     const target = await assertOwnedSecret(db, data.targetSecretId, req.user.id, secretKinds.target);
@@ -99,13 +104,16 @@ router.post('/channels', validateRequest({ body: createNotificationChannelSchema
 
 router.post(
   '/channels/:id/test',
+  requireWorkspacePermission('channel:read'),
   validateRequest({ params: idParamsSchema }),
   async (req, res) => {
-    const db = getDb();
+    const db = req.db;
     const channel = await db.notificationChannelEndpoint.findFirst({
       where: { id: req.params.id, userId: req.user.id },
     });
-    if (!channel) throw createError('Notification channel not found', 404, 'NOT_FOUND');
+    if (!channel || (channel.workspaceId && channel.workspaceId !== req.workspaceId)) {
+      throw createError('Notification channel not found', 404, 'NOT_FOUND');
+    }
 
     let recipient = channel.recipient;
     let signingSecret;
@@ -135,12 +143,15 @@ router.delete(
   '/channels/:id',
   validateRequest({ params: idParamsSchema }),
   async (req, res) => {
-    const db = getDb();
+    const db = req.db;
     const channel = await db.notificationChannelEndpoint.findFirst({
       where: { id: req.params.id, userId: req.user.id },
       select: { id: true },
     });
-    if (!channel) throw createError('Notification channel not found', 404, 'NOT_FOUND');
+    if (!channel || (channel.workspaceId && channel.workspaceId !== req.workspaceId)) {
+      throw createError('Notification channel not found', 404, 'NOT_FOUND');
+    }
+    assertWorkspacePermission(req, 'channel:update');
     await db.notificationChannelEndpoint.delete({ where: { id: channel.id } });
     return res.status(204).send();
   },
@@ -149,10 +160,10 @@ router.delete(
 // ── GET /api/v1/notifications ─────────────────────────────────────────────────
 // Returns notifications across all monitors belonging to the authenticated user
 
-router.get('/', validateRequest({ query: listNotificationsSchema }), async (req, res) => {
+router.get('/', requireWorkspacePermission('notification:read'), validateRequest({ query: listNotificationsSchema }), async (req, res) => {
   const { page, limit, status, event, order } = listNotificationsSchema.parse(req.query);
 
-  const db = getDb();
+  const db = req.db;
 
   const where = {
     userId: req.user.id,
@@ -196,14 +207,14 @@ router.get('/', validateRequest({ query: listNotificationsSchema }), async (req,
 // ── POST /api/v1/notifications/:id/retry ──────────────────────────────────────
 // Re-triggers delivery for a failed notification
 
-router.post('/:id/retry', validateRequest({ params: idParamsSchema }), async (req, res) => {
-  const db = getDb();
+router.post('/:id/retry', requireWorkspacePermission('notification:read'), validateRequest({ params: idParamsSchema }), async (req, res) => {
+  const db = req.db;
 
   const notification = await db.notification.findUnique({
     where: { id: req.params.id },
   });
 
-  if (!notification || notification.userId !== req.user.id) {
+  if (!notification || notification.workspaceId !== req.workspaceId) {
     throw createError('Notification not found', 404, 'NOT_FOUND');
   }
 

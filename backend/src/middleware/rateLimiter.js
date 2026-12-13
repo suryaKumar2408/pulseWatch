@@ -83,8 +83,16 @@ const authRateLimiter = [
   })),
 ];
 
+const workspaceInviteRateLimiter = skipDuringTests(createRedisRateLimiter({
+  keyPrefix: 'workspace-invite',
+  windowMs: 60 * 60 * 1000,
+  max: 10,
+  keyGenerator: (req) => req.user.id,
+}));
+
 module.exports = {
   globalRateLimiter,
   authRateLimiter,
   createRedisRateLimiter,
+  workspaceInviteRateLimiter,
 };
