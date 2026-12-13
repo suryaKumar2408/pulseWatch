@@ -202,6 +202,30 @@ describe('checkMonitorCertificate', () => {
     expect(CERTIFICATE_CHECK_INTERVAL_MS).toBe(6 * 60 * 60 * 1000);
   });
 
+  it('records certificate alert state but suppresses delivery during maintenance', async () => {
+    getInfo.mockResolvedValue({
+      validTo: makeCertificate(25).valid_to,
+      daysRemaining: 25,
+      issuer: { CN: 'Test CA' },
+      valid: true,
+      error: null,
+    });
+
+    const outcome = await checkMonitorCertificate(monitor, {
+      db,
+      getCertificateInfo: getInfo,
+      dispatchCertificateNotification: notify,
+      suppressNotifications: true,
+    });
+
+    expect(outcome).toEqual(expect.objectContaining({
+      alerts: [],
+      suppressedAlertCount: 1,
+    }));
+    expect(monitor.certificateAlertState.thresholds).toEqual([30]);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it('alerts once as the certificate passes 30, 7, and 1 days, then alerts invalidity only once', async () => {
     const expiresAt = new Date(Date.now() + (45 * DAY_MS));
     getInfo.mockImplementation(async () => {

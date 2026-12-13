@@ -11,6 +11,7 @@ const TENANT_MODELS = new Set([
   'workspaceInvitation',
   'client',
   'statusPage',
+  'maintenanceWindow',
 ]);
 
 const SCOPED_METHODS = new Set([

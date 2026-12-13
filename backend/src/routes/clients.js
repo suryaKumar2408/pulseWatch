@@ -23,6 +23,7 @@ const {
   requireWorkspaceScope,
   requireWorkspacePermission,
 } = require('../workspaces/middleware');
+const { registerMaintenanceWindowRoutes } = require('./maintenanceWindowRoutes');
 
 const router = Router();
 router.use(requireAuth, requireWorkspaceScope);
@@ -218,5 +219,13 @@ router.post(
     return res.status(201).json({ data: monitor });
   },
 );
+
+registerMaintenanceWindowRoutes(router, {
+  resource: 'Client',
+  model: 'client',
+  targetField: 'clientId',
+  readPermission: 'client:read',
+  managePermission: 'client:manage',
+});
 
 module.exports = router;

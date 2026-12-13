@@ -505,6 +505,92 @@ describe('Monitor Health State Management', () => {
       expect(outcome.hasTransition).toBe(true);
     });
 
+    it('suppresses degraded alerts and incidents while a maintenance window is active', async () => {
+      const monitor = {
+        ...BASE_MONITOR,
+        status: MonitorStatus.DEGRADED,
+        consecutiveDegradedChecks: 2,
+        degradedAlerted: false,
+        clientId: 'client-123',
+      };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      mockDb.monitor.update.mockImplementation(({ data }) => Promise.resolve({ ...monitor, ...data }));
+      mockDb.maintenanceWindow.findMany.mockResolvedValue([{
+        id: 'window-1',
+        startAt: new Date('2026-03-01T12:00:00Z'),
+        endAt: new Date('2026-03-01T13:00:00Z'),
+        reason: 'Planned work',
+      }]);
+
+      const outcome = await processCheckResult('monitor-123', {
+        success: true,
+        degraded: true,
+        checkedAt: new Date('2026-03-01T12:30:00Z'),
+      }, { db: mockDb });
+
+      expect(outcome.underMaintenance).toBe(true);
+      expect(outcome.degradedAlert).toBe(false);
+      expect(mockDb.monitor.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({ degradedAlerted: false }),
+      }));
+      expect(mockDb.incident.create).not.toHaveBeenCalled();
+    });
+
+    it('does not open a down incident when the failure threshold is reached during maintenance', async () => {
+      const monitor = {
+        ...BASE_MONITOR,
+        status: MonitorStatus.UP,
+        consecutiveFailures: 2,
+        clientId: 'client-123',
+      };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      mockDb.monitor.update.mockImplementation(({ data }) => Promise.resolve({ ...monitor, ...data }));
+      mockDb.maintenanceWindow.findMany.mockResolvedValue([{
+        startAt: new Date('2026-03-01T12:00:00Z'),
+        endAt: new Date('2026-03-01T13:00:00Z'),
+      }]);
+
+      const outcome = await processCheckResult('monitor-123', {
+        success: false,
+        checkedAt: new Date('2026-03-01T12:30:00Z'),
+      }, { db: mockDb });
+
+      expect(outcome.currentStatus).toBe(MonitorStatus.DOWN);
+      expect(outcome.underMaintenance).toBe(true);
+      expect(outcome.incident).toBeNull();
+      expect(mockDb.incident.create).not.toHaveBeenCalled();
+    });
+
+    it('opens an outage when the monitor remains down after maintenance ends', async () => {
+      const maintenanceEnd = new Date('2026-03-01T13:00:00Z');
+      const monitor = {
+        ...BASE_MONITOR,
+        status: MonitorStatus.DOWN,
+        consecutiveFailures: 3,
+        lastCheckedAt: new Date('2026-03-01T12:59:00Z'),
+        clientId: 'client-123',
+      };
+      mockDb.monitor.findUnique.mockResolvedValue(monitor);
+      mockDb.monitor.update.mockImplementation(({ data }) => Promise.resolve({ ...monitor, ...data }));
+      mockDb.maintenanceWindow.findMany.mockImplementation(async ({ where }) => (
+        where.endAt.lte ? [{ startAt: new Date('2026-03-01T12:00:00Z'), endAt: maintenanceEnd }] : []
+      ));
+
+      const outcome = await processCheckResult('monitor-123', {
+        success: false,
+        errorMessage: 'Still unavailable',
+        checkedAt: new Date('2026-03-01T13:01:00Z'),
+      }, { db: mockDb });
+
+      expect(mockDb.incident.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          status: 'OPEN',
+          startedAt: maintenanceEnd,
+        }),
+      });
+      expect(outcome.maintenanceOutage.transition.timestamp).toEqual(maintenanceEnd);
+    });
+
     it('returns a one-time degraded alert and a recovery signal from persisted state', async () => {
       let monitor = { ...BASE_MONITOR };
       mockDb.monitor.findUnique.mockImplementation(async () => monitor);

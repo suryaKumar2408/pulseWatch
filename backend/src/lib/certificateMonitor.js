@@ -76,11 +76,18 @@ async function checkMonitorCertificate(monitor, dependencies = {}) {
   });
 
   const notify = dependencies.dispatchCertificateNotification || dispatchCertificateNotification;
-  for (const alert of alerts) {
-    await notify({ monitor, certificateInfo, alert, db, registry: dependencies.registry });
+  if (!dependencies.suppressNotifications) {
+    for (const alert of alerts) {
+      await notify({ monitor, certificateInfo, alert, db, registry: dependencies.registry });
+    }
   }
 
-  return { checked: true, certificateInfo, alerts };
+  return {
+    checked: true,
+    certificateInfo,
+    alerts: dependencies.suppressNotifications ? [] : alerts,
+    suppressedAlertCount: dependencies.suppressNotifications ? alerts.length : 0,
+  };
 }
 
 module.exports = {

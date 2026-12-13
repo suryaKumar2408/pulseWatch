@@ -12,6 +12,7 @@ const { listNotificationsSchema } = require('../lib/validators/notification');
 const { analyticsQuerySchema } = require('../lib/validators/analytics');
 const { getMonitorAnalytics } = require('../analytics/analyticsService');
 const { maskWebhookRecipient } = require('../notifications/notificationService');
+const { registerMaintenanceWindowRoutes } = require('./maintenanceWindowRoutes');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 const {
@@ -289,6 +290,7 @@ router.get('/:id/analytics', requireWorkspacePermission('monitor:read'), validat
 
   const analytics = await getMonitorAnalytics(db, {
     monitorId: monitor.id,
+    clientId: monitor.clientId,
     period,
     from,
     to,
@@ -379,6 +381,14 @@ router.delete('/:id', requireWorkspacePermission('monitor:manage'), validateRequ
   logger.info({ monitorId: req.params.id, userId: req.user.id }, 'Monitor deleted');
 
   return res.status(204).send();
+});
+
+registerMaintenanceWindowRoutes(router, {
+  resource: 'Monitor',
+  model: 'monitor',
+  targetField: 'monitorId',
+  readPermission: 'monitor:read',
+  managePermission: 'monitor:manage',
 });
 
 module.exports = router;

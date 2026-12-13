@@ -251,8 +251,35 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         degradedRecovery: false,
         checkResult:    savedCheck,
         ignoredAsStale: true,
+        underMaintenance: false,
       };
     }
+
+    const maintenanceScopes = [{ monitorId: monitor.id }];
+    if (monitor.clientId) maintenanceScopes.push({ clientId: monitor.clientId });
+    const maintenanceWindows = await tx.maintenanceWindow.findMany({
+      where: {
+        ...(monitor.workspaceId ? { workspaceId: monitor.workspaceId } : {}),
+        startAt: { lte: checkTimestamp },
+        endAt: { gt: checkTimestamp },
+        OR: maintenanceScopes,
+      },
+    });
+    const underMaintenance = maintenanceWindows.length > 0;
+    const endedMaintenanceWindows = !underMaintenance
+      && monitor.status === MonitorStatus.DOWN
+      && !checkResult.success
+      && monitor.lastCheckedAt
+      ? await tx.maintenanceWindow.findMany({
+        where: {
+          ...(monitor.workspaceId ? { workspaceId: monitor.workspaceId } : {}),
+          startAt: { lte: monitor.lastCheckedAt },
+          endAt: { gt: monitor.lastCheckedAt, lte: checkTimestamp },
+          OR: maintenanceScopes,
+        },
+        orderBy: { endAt: 'desc' },
+      })
+      : [];
 
     // 4. Compute next health state and transitions
     const nextState = computeNextState(monitor, { ...checkResult, checkedAt: checkTimestamp }, {
@@ -284,7 +311,9 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         consecutiveFailures:  nextState.consecutiveFailures,
         consecutiveSuccesses: nextState.consecutiveSuccesses,
         consecutiveDegradedChecks: nextState.consecutiveDegradedChecks,
-        degradedAlerted:      nextState.degradedAlerted,
+        degradedAlerted:      underMaintenance && nextState.degradedAlert
+          ? false
+          : nextState.degradedAlerted,
         lastCheckedAt:        nextState.lastCheckedAt,
         lastResponseTimeMs:   nextState.lastResponseTimeMs,
       },
@@ -307,7 +336,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
     let incident = null;
 
     if (nextState.hasTransition) {
-      if (nextState.transition.to === MonitorStatus.DOWN) {
+      if (nextState.transition.to === MonitorStatus.DOWN && !underMaintenance) {
         // Outage started: create an open incident if not already open
         const existingOpen = await tx.incident.findFirst({
           where: { monitorId: monitor.id, status: 'OPEN' },
@@ -400,17 +429,54 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
       }
     }
 
+    let maintenanceOutage = null;
+    if (!nextState.hasTransition && endedMaintenanceWindows.length > 0) {
+      const existingOpen = await tx.incident.findFirst({
+        where: { monitorId: monitor.id, status: 'OPEN' },
+      });
+      if (!existingOpen) {
+        const maintenanceEndedAt = new Date(endedMaintenanceWindows[0].endAt);
+        incident = await tx.incident.create({
+          data: {
+            workspaceId: monitor.workspaceId || `personal_${monitor.userId}`,
+            monitorId: monitor.id,
+            userId: monitor.userId,
+            status: 'OPEN',
+            startedAt: maintenanceEndedAt,
+            cause: storedErrorMessage(checkResult.errorMessage) ?? 'Outage continued after maintenance ended',
+            errorCode: checkResult.errorCode ?? null,
+            statusCode: checkResult.statusCode ?? null,
+            responseBodyEmpty: checkResult.statusCode === 200 && checkResult.responseSnippet === '',
+          },
+        });
+        maintenanceOutage = {
+          transition: {
+            from: MonitorStatus.UP,
+            to: MonitorStatus.DOWN,
+            timestamp: maintenanceEndedAt,
+          },
+        };
+        logger.warn(
+          { incidentId: incident.id, monitorId: monitor.id },
+          'Outage incident opened after maintenance ended',
+        );
+      }
+    }
+
     return {
       monitor:        updatedMonitor,
       previousStatus: monitor.status,
       currentStatus:  nextState.status,
       transition:     nextState.transition,
       hasTransition:  nextState.hasTransition,
-      degradedAlert:  nextState.degradedAlert,
-      degradedRecovery: nextState.degradedRecovery,
+      degradedAlert:  underMaintenance ? false : nextState.degradedAlert,
+      degradedRecovery: underMaintenance ? false : nextState.degradedRecovery,
       checkResult:    savedCheck,
       incident,
       ignoredAsStale: false,
+      underMaintenance,
+      maintenanceWindows,
+      maintenanceOutage,
     };
   });
 }
