@@ -3,7 +3,7 @@ import { Activity, AlertCircle, Globe, Loader2, X } from 'lucide-react';
 import api from '../../lib/api';
 import ToggleSwitch from '../ui/ToggleSwitch';
 
-const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
+const HTTP_METHODS = ['GET', 'HEAD'];
 
 const INTERVAL_PRESETS = [
   { label: '30s', value: 30 },

@@ -88,7 +88,10 @@ describe('HTTP Health-Check Engine', () => {
   describe('Successful responses', () => {
     it('sends a monitor auth token as a bearer header without exposing its wrapper', async () => {
       const { SecretString } = require('../src/lib/secretVault');
-      const safeFetch = jest.fn().mockResolvedValue({ status: 200 });
+      const safeFetch = jest.fn().mockResolvedValue({
+        status: 200,
+        bodyText: 'echoed monitor-auth-token',
+      });
       const authorizationToken = new SecretString('monitor-auth-token');
 
       const result = await checker.checkMonitor({
@@ -101,6 +104,7 @@ describe('HTTP Health-Check Engine', () => {
 
       expect(result.success).toBe(true);
       expect(safeFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer monitor-auth-token');
+      expect(result.responseSnippet).not.toContain('monitor-auth-token');
       expect(String(authorizationToken)).toBe('[REDACTED]');
     });
 
@@ -160,8 +164,8 @@ describe('HTTP Health-Check Engine', () => {
       expect(result.statusCode).toBe(200);
     });
 
-    it('supports extensible HTTP methods (HEAD, POST, PUT, DELETE)', async () => {
-      for (const method of ['HEAD', 'POST', 'PUT', 'DELETE']) {
+    it('supports only GET and HEAD monitor methods', async () => {
+      for (const method of ['GET', 'HEAD']) {
         const result = await checkMonitor({
           url: `${serverUrl}/method-test`,
           method,
@@ -173,6 +177,18 @@ describe('HTTP Health-Check Engine', () => {
         expect(result.success).toBe(true);
         expect(result.statusCode).toBe(200);
       }
+    });
+
+    it('rejects monitor methods outside GET and HEAD', async () => {
+      const safeFetch = jest.fn();
+      const result = await checker.checkMonitor({
+        url: 'https://example.com/health',
+        method: 'POST',
+      }, { _safeFetch: safeFetch });
+
+      expect(result.success).toBe(false);
+      expect(result.errorMessage).toBe('Monitor method must be GET or HEAD');
+      expect(safeFetch).not.toHaveBeenCalled();
     });
 
     it('follows HTTP redirects to final successful endpoint', async () => {
@@ -364,6 +380,50 @@ describe('HTTP Health-Check Engine', () => {
   // ── Robustness & Crash Prevention ──────────────────────────────────────────
 
   describe('Robustness and crash prevention', () => {
+    it('treats a failed content rule as DOWN even if a latency rule also fails', async () => {
+      const safeFetch = jest.fn().mockResolvedValue({
+        status: 200,
+        bodyText: 'service response',
+      });
+
+      const result = await checker.checkMonitor({
+        url: 'https://example.com/health',
+        expectedCodes: [200],
+        rules: [
+          { type: 'latency_under', value: 0 },
+          { type: 'body_contains', value: 'ready' },
+        ],
+      }, { _safeFetch: safeFetch });
+
+      expect(result.success).toBe(false);
+      expect(result.degraded).toBe(false);
+      expect(result.errorCode).toBe('RULE_FAILED');
+      expect(result.errorMessage).toContain('Response body does not contain');
+    });
+
+    it('reports status_code_in failures as rule failures instead of contradicting expectedCodes', async () => {
+      const safeFetch = jest.fn().mockResolvedValue({ status: 201, bodyText: '' });
+      const result = await checker.checkMonitor({
+        url: 'https://example.com/health',
+        expectedCodes: [200],
+        rules: [{ type: 'status_code_in', value: [200] }],
+      }, { _safeFetch: safeFetch });
+
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe('RULE_FAILED');
+      expect(result.errorMessage).toBe('Status code did not match.');
+    });
+
+    it('limits failure reasons to 500 characters', async () => {
+      const safeFetch = jest.fn().mockRejectedValue(new Error('x'.repeat(800)));
+      const result = await checker.checkMonitor({
+        url: 'https://example.com/health',
+      }, { _safeFetch: safeFetch });
+
+      expect(result.success).toBe(false);
+      expect(result.errorMessage).toHaveLength(500);
+    });
+
     it('returns UNKNOWN_ERROR without crashing when monitor is null or invalid', async () => {
       const resultNull = await checkMonitor(null);
       expect(resultNull.success).toBe(false);

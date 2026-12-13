@@ -4,9 +4,9 @@
  * Monitor Health State Manager
  *
  * Manages monitor health states and transitions:
- *  - Computes status transitions between UNKNOWN, UP, and DOWN.
+ *  - Computes status transitions between UNKNOWN, UP, DEGRADED, and DOWN.
  *  - Maintains consecutive success and failure counters.
- *  - Enforces threshold rules (3 failures to mark DOWN; 1 success to mark UP).
+ *  - Enforces threshold rules (3 failures to mark DOWN; 1 success to recover).
  *  - Deduplicates state transitions (no repeated transitions while already DOWN or UP).
  *  - Ensures atomic, concurrency-safe persistence using database row-level locking
  *    and out-of-order check detection.
@@ -14,12 +14,22 @@
 
 const { getDb } = require('./db');
 const logger = require('./logger');
+const { redactResponseSnippet } = require('./redact');
 
 const FAILURE_THRESHOLD = 3;
+
+function storedErrorMessage(message) {
+  return message == null ? null : String(message).slice(0, 500);
+}
+
+function storedResponseSnippet(snippet) {
+  return redactResponseSnippet(snippet);
+}
 
 const MonitorStatus = Object.freeze({
   UNKNOWN: 'UNKNOWN',
   UP:      'UP',
+  DEGRADED: 'DEGRADED',
   DOWN:    'DOWN',
 });
 
@@ -27,13 +37,14 @@ const MonitorStatus = Object.freeze({
  * Pure function: Computes the next health state and transitions without side-effects.
  *
  * Rules:
- *  1. Successful check resets consecutiveFailures to 0 and increments consecutiveSuccesses.
- *  2. Failed check resets consecutiveSuccesses to 0 and increments consecutiveFailures.
- *  3. First/second failure does NOT mark monitor DOWN (status remains UP or UNKNOWN).
- *  4. 3 consecutive failures transitions UP/UNKNOWN -> DOWN.
- *  5. Successful check while DOWN immediately transitions DOWN -> UP.
- *  6. Repeated failures while DOWN do not emit repeated state transitions.
- *  7. Repeated successes while UP do not emit repeated state transitions.
+ *  1. Successful check resets failures and increments consecutiveSuccesses.
+ *  2. A check that only fails a latency rule sets DEGRADED without counting downtime.
+ *  3. Three consecutive degraded checks emit one degraded alert.
+ *  4. Failed check resets successes and increments consecutiveFailures.
+ *  5. First/second failure does NOT mark monitor DOWN.
+ *  6. 3 consecutive failures transitions to DOWN.
+ *  7. A successful check recovers DOWN or DEGRADED immediately.
+ *  8. Repeated failures while DOWN do not emit repeated state transitions.
  *
  * @param {object} currentState
  * @param {string} [currentState.status]
@@ -55,9 +66,12 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
   const currentStatus        = currentState.status ?? MonitorStatus.UNKNOWN;
   const consecutiveFailures  = Number(currentState.consecutiveFailures) || 0;
   const consecutiveSuccesses = Number(currentState.consecutiveSuccesses) || 0;
+  const consecutiveDegradedChecks = Number(currentState.consecutiveDegradedChecks) || 0;
+  const degradedAlerted = Boolean(currentState.degradedAlerted);
   const failureThreshold     = options.failureThreshold ?? FAILURE_THRESHOLD;
 
   const isSuccess = Boolean(checkResult.success);
+  const isDegraded = isSuccess && Boolean(checkResult.degraded);
   const checkedAt = checkResult.checkedAt instanceof Date
     ? checkResult.checkedAt
     : new Date(checkResult.checkedAt || Date.now());
@@ -65,21 +79,44 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
   let newStatus;
   let newConsecutiveFailures;
   let newConsecutiveSuccesses;
+  let newConsecutiveDegradedChecks = 0;
+  let newDegradedAlerted = false;
+  let degradedAlert = false;
+  let degradedRecovery = false;
   let transition = null;
   let lastResponseTimeMs;
 
-  if (isSuccess) {
+  if (isDegraded) {
+    newConsecutiveFailures = 0;
+    newConsecutiveSuccesses = 0;
+    newConsecutiveDegradedChecks = consecutiveDegradedChecks + 1;
+    newDegradedAlerted = degradedAlerted || newConsecutiveDegradedChecks >= 3;
+    degradedAlert = !degradedAlerted && newConsecutiveDegradedChecks >= 3;
+    newStatus = MonitorStatus.DEGRADED;
+    lastResponseTimeMs = checkResult.responseTimeMs ?? currentState.lastResponseTimeMs ?? null;
+
+    if (currentStatus !== MonitorStatus.DEGRADED) {
+      transition = {
+        from: currentStatus,
+        to: MonitorStatus.DEGRADED,
+        timestamp: checkedAt,
+      };
+    }
+  } else if (isSuccess) {
     newConsecutiveFailures  = 0;
     newConsecutiveSuccesses = consecutiveSuccesses + 1;
+    newConsecutiveDegradedChecks = 0;
+    newDegradedAlerted = false;
     newStatus               = MonitorStatus.UP;
     lastResponseTimeMs      = checkResult.responseTimeMs ?? currentState.lastResponseTimeMs ?? null;
 
-    if (currentStatus === MonitorStatus.DOWN) {
+    if (currentStatus === MonitorStatus.DOWN || currentStatus === MonitorStatus.DEGRADED) {
       transition = {
-        from:      MonitorStatus.DOWN,
+        from:      currentStatus,
         to:        MonitorStatus.UP,
         timestamp: checkedAt,
       };
+      degradedRecovery = currentStatus === MonitorStatus.DEGRADED && degradedAlerted;
     } else if (currentStatus === MonitorStatus.UNKNOWN) {
       transition = {
         from:      MonitorStatus.UNKNOWN,
@@ -91,6 +128,7 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
   } else {
     newConsecutiveSuccesses = 0;
     newConsecutiveFailures  = consecutiveFailures + 1;
+    newConsecutiveDegradedChecks = 0;
     lastResponseTimeMs      = checkResult.responseTimeMs ?? null;
 
     if (currentStatus === MonitorStatus.DOWN) {
@@ -98,17 +136,17 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
       newStatus  = MonitorStatus.DOWN;
       transition = null;
     } else {
-      // Current status is UP or UNKNOWN
       if (newConsecutiveFailures >= failureThreshold) {
         newStatus  = MonitorStatus.DOWN;
+        newDegradedAlerted = false;
         transition = {
           from:      currentStatus,
           to:        MonitorStatus.DOWN,
           timestamp: checkedAt,
         };
       } else {
-        // 1st or 2nd failure: retain existing status, no transition
         newStatus  = currentStatus;
+        newDegradedAlerted = currentStatus === MonitorStatus.DEGRADED && degradedAlerted;
         transition = null;
       }
     }
@@ -118,6 +156,10 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
     status:               newStatus,
     consecutiveFailures:  newConsecutiveFailures,
     consecutiveSuccesses: newConsecutiveSuccesses,
+    consecutiveDegradedChecks: newConsecutiveDegradedChecks,
+    degradedAlerted:      newDegradedAlerted,
+    degradedAlert,
+    degradedRecovery,
     lastCheckedAt:        checkedAt,
     lastResponseTimeMs,
     hasTransition:        transition !== null,
@@ -187,7 +229,8 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
           statusCode:     checkResult.statusCode ?? null,
           responseTimeMs: checkResult.responseTimeMs ?? null,
           errorCode:      checkResult.errorCode ?? null,
-          errorMessage:   checkResult.errorMessage ?? null,
+          errorMessage:   storedErrorMessage(checkResult.errorMessage),
+          responseSnippet: storedResponseSnippet(checkResult.responseSnippet),
           checkedAt:      checkTimestamp,
         },
       });
@@ -203,6 +246,8 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         currentStatus:  monitor.status,
         transition:     null,
         hasTransition:  false,
+        degradedAlert:  false,
+        degradedRecovery: false,
         checkResult:    savedCheck,
         ignoredAsStale: true,
       };
@@ -223,7 +268,8 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         statusCode:     checkResult.statusCode ?? null,
         responseTimeMs: checkResult.responseTimeMs ?? null,
         errorCode:      checkResult.errorCode ?? null,
-        errorMessage:   checkResult.errorMessage ?? null,
+        errorMessage:   storedErrorMessage(checkResult.errorMessage),
+        responseSnippet: storedResponseSnippet(checkResult.responseSnippet),
         checkedAt:      checkTimestamp,
       },
     });
@@ -235,6 +281,8 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         status:               nextState.status,
         consecutiveFailures:  nextState.consecutiveFailures,
         consecutiveSuccesses: nextState.consecutiveSuccesses,
+        consecutiveDegradedChecks: nextState.consecutiveDegradedChecks,
+        degradedAlerted:      nextState.degradedAlerted,
         lastCheckedAt:        nextState.lastCheckedAt,
         lastResponseTimeMs:   nextState.lastResponseTimeMs,
       },
@@ -270,7 +318,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
               userId:          monitor.userId,
               status:          'OPEN',
               startedAt:       nextState.transition.timestamp,
-              cause:           checkResult.errorMessage ?? 'Outage detected: 3 consecutive check failures',
+              cause:           storedErrorMessage(checkResult.errorMessage) ?? 'Outage detected: 3 consecutive check failures',
               errorCode:       checkResult.errorCode ?? null,
               statusCode:      checkResult.statusCode ?? null,
             },
@@ -287,9 +335,9 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
         }
       } else if (
         nextState.transition.from === MonitorStatus.DOWN &&
-        nextState.transition.to === MonitorStatus.UP
+        [MonitorStatus.UP, MonitorStatus.DEGRADED].includes(nextState.transition.to)
       ) {
-        // Recovery: resolve any active open incident(s) for this monitor
+        // A successful response resolves the outage even if it is still slow.
         let openIncidents = [];
         if (typeof tx.incident.findMany === 'function') {
           const found = await tx.incident.findMany({
@@ -354,6 +402,8 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
       currentStatus:  nextState.status,
       transition:     nextState.transition,
       hasTransition:  nextState.hasTransition,
+      degradedAlert:  nextState.degradedAlert,
+      degradedRecovery: nextState.degradedRecovery,
       checkResult:    savedCheck,
       incident,
       ignoredAsStale: false,

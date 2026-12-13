@@ -4,6 +4,7 @@ const { z } = require('zod');
 
 const SECRET_KINDS = [
   'MONITOR_AUTH_TOKEN',
+  'MONITOR_CUSTOM_HEADER',
   'SLACK_WEBHOOK_URL',
   'TELEGRAM_BOT_SETTINGS',
   'SIGNING_SECRET',

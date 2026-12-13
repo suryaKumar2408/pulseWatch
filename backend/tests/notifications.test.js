@@ -206,6 +206,68 @@ describe('Notification System for Monitoring State Changes', () => {
       );
     });
 
+    it('sends a degraded alert only when the worker marks the threshold reached', async () => {
+      mockDb.user.findUnique.mockResolvedValue({ id: USER_ID, email: 'ops@example.com' });
+      mockDb.notification.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'notif-degraded-1', ...data }),
+      );
+      mockDb.notification.update.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'notif-degraded-1', ...data, status: 'DELIVERED' }),
+      );
+      const mockSend = jest.fn().mockResolvedValue({ messageId: 'msg-degraded' });
+      const testRegistry = new ProviderRegistry();
+      testRegistry.register('EMAIL', new EmailProvider({ sendMail: mockSend }));
+
+      await dispatchStateChangeNotification({
+        monitor: MONITOR_FIXTURE,
+        transition: {
+          from: MonitorStatus.DEGRADED,
+          to: MonitorStatus.DEGRADED,
+          timestamp: new Date('2026-03-01T12:10:00Z'),
+        },
+        degradedAlert: true,
+        checkResult: { errorMessage: 'Latency is not below the limit.' },
+        db: mockDb,
+        registry: testRegistry,
+      });
+
+      expect(mockDb.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ event: NotificationEvents.MONITOR_DEGRADED }),
+      });
+      expect(mockSend).toHaveBeenCalledWith(
+        expect.objectContaining({ subject: expect.stringContaining('is DEGRADED') }),
+      );
+    });
+
+    it('sends a recovery alert after an alerted degraded state recovers', async () => {
+      mockDb.user.findUnique.mockResolvedValue({ id: USER_ID, email: 'ops@example.com' });
+      mockDb.notification.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'notif-degraded-recovery', ...data }),
+      );
+      mockDb.notification.update.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'notif-degraded-recovery', ...data, status: 'DELIVERED' }),
+      );
+      const mockSend = jest.fn().mockResolvedValue({ messageId: 'msg-degraded-recovery' });
+      const testRegistry = new ProviderRegistry();
+      testRegistry.register('EMAIL', new EmailProvider({ sendMail: mockSend }));
+
+      await dispatchStateChangeNotification({
+        monitor: MONITOR_FIXTURE,
+        transition: {
+          from: MonitorStatus.DEGRADED,
+          to: MonitorStatus.UP,
+          timestamp: new Date('2026-03-01T12:11:00Z'),
+        },
+        checkResult: { success: true, statusCode: 200 },
+        db: mockDb,
+        registry: testRegistry,
+      });
+
+      expect(mockDb.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ event: NotificationEvents.MONITOR_RECOVERED }),
+      });
+    });
+
     it('does not send notifications for non-outage transitions (UNKNOWN -> UP or UP -> UP)', async () => {
       const result = await dispatchStateChangeNotification({
         monitor: MONITOR_FIXTURE,

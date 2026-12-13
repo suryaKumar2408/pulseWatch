@@ -21,6 +21,7 @@ const { MASKED_SECRET } = require('../lib/secretVault');
 const NotificationEvents = Object.freeze({
   MONITOR_DOWN:      'MONITOR_DOWN',
   MONITOR_RECOVERED: 'MONITOR_RECOVERED',
+  MONITOR_DEGRADED:  'MONITOR_DEGRADED',
 });
 
 function maskWebhookRecipient(notification) {
@@ -59,6 +60,14 @@ function formatNotificationContent({ monitor, event, transition, incident, check
     };
   }
 
+  if (event === NotificationEvents.MONITOR_DEGRADED) {
+    const reason = checkResult?.errorMessage ?? 'Latency rule threshold exceeded';
+    return {
+      subject: `[Performance Alert] ${monitorName} is DEGRADED`,
+      body: `Monitor "${monitorName}" (${monitorUrl}) is DEGRADED.\nReason: ${reason}\nDetected at: ${timestamp}`,
+    };
+  }
+
   return {
     subject: `[Alert] ${monitorName} status changed`,
     body: `Monitor "${monitorName}" (${monitorUrl}) status changed at ${timestamp}`,
@@ -88,9 +97,16 @@ async function dispatchStateChangeNotification(params = {}) {
 
   // Determine if this transition warrants a notification
   let event = null;
-  if (transition.to === 'DOWN') {
+  if (params.degradedAlert) {
+    event = NotificationEvents.MONITOR_DEGRADED;
+  } else if (transition.to === 'DOWN') {
     event = NotificationEvents.MONITOR_DOWN;
-  } else if (transition.from === 'DOWN' && transition.to === 'UP') {
+  } else if (
+    transition.from === 'DOWN'
+    && ['UP', 'DEGRADED'].includes(transition.to)
+  ) {
+    event = NotificationEvents.MONITOR_RECOVERED;
+  } else if (transition.from === 'DEGRADED' && transition.to === 'UP') {
     event = NotificationEvents.MONITOR_RECOVERED;
   } else {
     // Non-outage/recovery transitions (e.g. UNKNOWN -> UP, or UP -> UP) do not notify

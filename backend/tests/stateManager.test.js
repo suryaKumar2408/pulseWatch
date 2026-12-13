@@ -12,6 +12,89 @@ describe('Monitor Health State Management', () => {
   // ── Pure State Machine: computeNextState ───────────────────────────────────
 
   describe('computeNextState (pure state transitions)', () => {
+    it('transitions UP to DEGRADED and sends one alert after three slow checks', () => {
+      let state = {
+        status: MonitorStatus.UP,
+        consecutiveFailures: 0,
+        consecutiveSuccesses: 4,
+        consecutiveDegradedChecks: 0,
+        degradedAlerted: false,
+      };
+
+      const first = computeNextState(state, { success: true, degraded: true, responseTimeMs: 1200 });
+      expect(first.status).toBe(MonitorStatus.DEGRADED);
+      expect(first.consecutiveFailures).toBe(0);
+      expect(first.consecutiveDegradedChecks).toBe(1);
+      expect(first.degradedAlert).toBe(false);
+      expect(first.transition).toEqual(expect.objectContaining({ from: MonitorStatus.UP, to: MonitorStatus.DEGRADED }));
+      state = first;
+
+      const second = computeNextState(state, { success: true, degraded: true, responseTimeMs: 1300 });
+      expect(second.consecutiveDegradedChecks).toBe(2);
+      expect(second.degradedAlert).toBe(false);
+      state = second;
+
+      const third = computeNextState(state, { success: true, degraded: true, responseTimeMs: 1400 });
+      expect(third.status).toBe(MonitorStatus.DEGRADED);
+      expect(third.consecutiveDegradedChecks).toBe(3);
+      expect(third.degradedAlert).toBe(true);
+      expect(third.degradedAlerted).toBe(true);
+
+      const fourth = computeNextState(third, { success: true, degraded: true, responseTimeMs: 1500 });
+      expect(fourth.degradedAlert).toBe(false);
+
+      const recovered = computeNextState(fourth, { success: true, degraded: false, responseTimeMs: 45 });
+      expect(recovered.status).toBe(MonitorStatus.UP);
+      expect(recovered.consecutiveDegradedChecks).toBe(0);
+      expect(recovered.degradedAlerted).toBe(false);
+      expect(recovered.degradedRecovery).toBe(true);
+      expect(recovered.transition).toEqual(expect.objectContaining({ from: MonitorStatus.DEGRADED, to: MonitorStatus.UP }));
+    });
+
+    it('transitions UP to DOWN to UP while retaining the three-failure threshold', () => {
+      let state = { status: MonitorStatus.UP, consecutiveFailures: 0 };
+      state = computeNextState(state, { success: false });
+      state = computeNextState(state, { success: false });
+      const down = computeNextState(state, { success: false });
+
+      expect(down.status).toBe(MonitorStatus.DOWN);
+      expect(down.transition).toEqual(expect.objectContaining({ from: MonitorStatus.UP, to: MonitorStatus.DOWN }));
+
+      const recovered = computeNextState(down, { success: true });
+      expect(recovered.status).toBe(MonitorStatus.UP);
+      expect(recovered.transition).toEqual(expect.objectContaining({ from: MonitorStatus.DOWN, to: MonitorStatus.UP }));
+    });
+
+    it('transitions DEGRADED to DOWN only after consecutive non-latency failures', () => {
+      let state = {
+        status: MonitorStatus.DEGRADED,
+        consecutiveFailures: 0,
+        consecutiveDegradedChecks: 3,
+        degradedAlerted: true,
+      };
+      state = computeNextState(state, { success: false, errorMessage: 'HTTP failure' });
+      expect(state.status).toBe(MonitorStatus.DEGRADED);
+      expect(state.consecutiveFailures).toBe(1);
+      state = computeNextState(state, { success: false, errorMessage: 'HTTP failure' });
+      expect(state.status).toBe(MonitorStatus.DEGRADED);
+      const down = computeNextState(state, { success: false, errorMessage: 'HTTP failure' });
+
+      expect(down.status).toBe(MonitorStatus.DOWN);
+      expect(down.transition).toEqual(expect.objectContaining({ from: MonitorStatus.DEGRADED, to: MonitorStatus.DOWN }));
+      expect(down.degradedAlerted).toBe(false);
+    });
+
+    it('does not flap DOWN after an isolated failure that recovers before the threshold', () => {
+      const up = { status: MonitorStatus.UP, consecutiveFailures: 0 };
+      const oneFailure = computeNextState(up, { success: false });
+      const recovered = computeNextState(oneFailure, { success: true });
+
+      expect(oneFailure.status).toBe(MonitorStatus.UP);
+      expect(recovered.status).toBe(MonitorStatus.UP);
+      expect(recovered.consecutiveFailures).toBe(0);
+      expect(recovered.hasTransition).toBe(false);
+    });
+
     describe('Initial state (UNKNOWN)', () => {
       it('transitions UNKNOWN → UP on first successful check', () => {
         const current = {
@@ -388,6 +471,72 @@ describe('Monitor Health State Management', () => {
       expect(outcome.currentStatus).toBe(MonitorStatus.UP);
       expect(outcome.hasTransition).toBe(false);
       expect(outcome.ignoredAsStale).toBe(false);
+    });
+
+    it('persists DEGRADED and a redacted snippet without creating an incident', async () => {
+      mockDb.monitor.findUnique.mockResolvedValue(BASE_MONITOR);
+      mockDb.monitor.update.mockImplementation(({ data }) => Promise.resolve({ ...BASE_MONITOR, ...data }));
+
+      const outcome = await processCheckResult('monitor-123', {
+        success: true,
+        degraded: true,
+        statusCode: 200,
+        responseTimeMs: 1200,
+        responseSnippet: 'token=super-secret-token-value user@example.com',
+        checkedAt: new Date('2026-03-01T12:01:00Z'),
+      }, { db: mockDb });
+
+      expect(mockDb.checkResult.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          success: true,
+          responseSnippet: 'token=[REDACTED] [REDACTED]',
+        }),
+      });
+      expect(mockDb.monitor.update).toHaveBeenCalledWith({
+        where: { id: 'monitor-123' },
+        data: expect.objectContaining({
+          status: MonitorStatus.DEGRADED,
+          consecutiveFailures: 0,
+          consecutiveDegradedChecks: 1,
+        }),
+      });
+      expect(mockDb.incident.create).not.toHaveBeenCalled();
+      expect(outcome.currentStatus).toBe(MonitorStatus.DEGRADED);
+      expect(outcome.hasTransition).toBe(true);
+    });
+
+    it('returns a one-time degraded alert and a recovery signal from persisted state', async () => {
+      let monitor = { ...BASE_MONITOR };
+      mockDb.monitor.findUnique.mockImplementation(async () => monitor);
+      mockDb.monitor.update.mockImplementation(async ({ data }) => {
+        monitor = { ...monitor, ...data };
+        return monitor;
+      });
+
+      const outcomes = [];
+      for (let index = 1; index <= 3; index++) {
+        outcomes.push(await processCheckResult('monitor-123', {
+          success: true,
+          degraded: true,
+          responseTimeMs: 1200,
+          checkedAt: new Date(`2026-03-01T12:0${index}:00Z`),
+        }, { db: mockDb }));
+      }
+
+      expect(outcomes.map((outcome) => outcome.degradedAlert)).toEqual([false, false, true]);
+      expect(outcomes[2].currentStatus).toBe(MonitorStatus.DEGRADED);
+
+      const recovered = await processCheckResult('monitor-123', {
+        success: true,
+        degraded: false,
+        responseTimeMs: 40,
+        checkedAt: new Date('2026-03-01T12:04:00Z'),
+      }, { db: mockDb });
+
+      expect(recovered.currentStatus).toBe(MonitorStatus.UP);
+      expect(recovered.degradedRecovery).toBe(true);
+      expect(monitor.degradedAlerted).toBe(false);
+      expect(mockDb.incident.create).not.toHaveBeenCalled();
     });
 
     it('detects and applies the 3-failure threshold transition UP → DOWN', async () => {
