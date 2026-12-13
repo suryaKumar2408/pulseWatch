@@ -155,6 +155,32 @@ describe('POST /api/v1/monitors', () => {
     }));
   });
 
+  it('lets the account select only its owned notification channels for a monitor', async () => {
+    mockDb.notificationChannelEndpoint.findMany.mockResolvedValue([{ id: 'channel-owned' }]);
+    mockDb.monitor.create.mockImplementation(({ data }) =>
+      Promise.resolve({ ...MONITOR_FIXTURE, ...data, id: 'monitor-selected-channel' }),
+    );
+
+    const res = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Selected channel monitor',
+        url: 'https://example.com/health',
+        notificationChannelIds: ['channel-owned'],
+      });
+
+    expect(res.status).toBe(201);
+    expect(mockDb.monitor.create.mock.calls[0][0].data).toEqual(expect.objectContaining({
+      notificationChannelIds: ['channel-owned'],
+      notificationChannelsConfigured: true,
+    }));
+    expect(mockDb.notificationChannelEndpoint.findMany).toHaveBeenCalledWith({
+      where: { id: { in: ['channel-owned'] }, userId: USER_ID },
+      select: { id: true },
+    });
+  });
+
   it('rejects methods other than GET or HEAD and conflicting credential references', async () => {
     const methodResponse = await request(app)
       .post('/api/v1/monitors')

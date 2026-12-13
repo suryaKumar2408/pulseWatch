@@ -25,6 +25,7 @@ model User {
   incidents     Incident[]
   notifications Notification[]
   secrets       Secret[]
+  notificationChannels NotificationChannelEndpoint[]
 
   @@index([email])
 }
@@ -42,6 +43,7 @@ enum SecretKind {
   MONITOR_AUTH_TOKEN
   MONITOR_CUSTOM_HEADER
   SLACK_WEBHOOK_URL
+  NOTIFICATION_WEBHOOK_URL
   TELEGRAM_BOT_SETTINGS
   SIGNING_SECRET
 }
@@ -59,6 +61,8 @@ model Monitor {
   enabled              Boolean       @default(true)
   authSecretId         String?       @unique
   headerSecretId       String?       @unique
+  notificationChannelIds         String[] @default([])
+  notificationChannelsConfigured Boolean @default(false)
 
   // ── Health state ───────────────────────────────────────────────────────────
   // Managed exclusively by the monitoring worker — not settable via API.
@@ -102,6 +106,8 @@ model Secret {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   monitorAuthFor   Monitor? @relation("MonitorAuthSecret")
   monitorHeaderFor Monitor? @relation("MonitorHeaderSecret")
+  notificationTargetFor NotificationChannelEndpoint[] @relation("NotificationTargetSecret")
+  notificationSigningFor NotificationChannelEndpoint[] @relation("NotificationSigningSecret")
 
   @@unique([userId, name])
   @@index([userId, kind])
@@ -152,6 +158,7 @@ model Incident {
   cause           String?        // error message or description of failure
   errorCode       String?        // machine-readable error code: TIMEOUT, HTTP_ERROR, etc.
   statusCode      Int?           // HTTP status code if available (e.g. 500, 502)
+  responseBodyEmpty Boolean      @default(false)
 
   startedAt       DateTime       @default(now())
   resolvedAt      DateTime?      // null while outage is ongoing
@@ -190,17 +197,40 @@ enum NotificationStatus {
 enum NotificationChannel {
   EMAIL
   WEBHOOK
+  TELEGRAM
+  SLACK
+}
+
+model NotificationChannelEndpoint {
+  id              String              @id @default(cuid())
+  userId          String
+  name            String
+  channel         NotificationChannel
+  recipient       String?
+  targetSecretId  String?
+  signingSecretId String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  targetSecret  Secret?        @relation("NotificationTargetSecret", fields: [targetSecretId], references: [id], onDelete: SetNull)
+  signingSecret Secret?        @relation("NotificationSigningSecret", fields: [signingSecretId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@unique([userId, name])
+  @@index([userId, channel])
 }
 
 model Notification {
-  id              String              @id @default(cuid())
-  userId          String
-  monitorId       String
-  incidentId      String?
+  id                String              @id @default(cuid())
+  userId            String
+  monitorId         String
+  incidentId        String?
+  channelEndpointId String?
 
   event           NotificationEvent
   channel         NotificationChannel @default(EMAIL)
-  recipient       String              // target email address or webhook URL
+  recipient       String              // safe delivery label; channel secrets are never persisted here
   subject         String?
   body            String?
 
@@ -215,12 +245,13 @@ model Notification {
   user            User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   monitor         Monitor             @relation(fields: [monitorId], references: [id], onDelete: Cascade)
   incident        Incident?           @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  channelEndpoint NotificationChannelEndpoint? @relation(fields: [channelEndpointId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([monitorId])
   @@index([incidentId])
+  @@index([channelEndpointId])
   @@index([status])
   @@index([createdAt])
+  @@index([monitorId, event, channel, channelEndpointId, createdAt], map: "Notification_monitorId_event_channel_endpoint_createdAt_idx")
 }
-
-

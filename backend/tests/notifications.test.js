@@ -14,9 +14,12 @@ const {
   EmailProvider,
   WebhookProvider,
   BaseNotificationProvider,
+  defaultRegistry,
 } = require('../src/notifications/providers');
 const { processMonitorCheckJob } = require('../src/queue');
 const { MonitorStatus } = require('../src/lib/stateManager');
+const logger = require('../src/lib/logger');
+const { getVault } = require('../src/lib/secretVault');
 
 // ── Module mocks ──────────────────────────────────────────────────────────────
 
@@ -282,6 +285,68 @@ describe('Notification System for Monitoring State Changes', () => {
       expect(result).toBeNull();
       expect(mockDb.notification.create).not.toHaveBeenCalled();
     });
+
+    it('deduplicates the same monitor event during the five-minute cooldown', async () => {
+      mockDb.user.findUnique.mockResolvedValue({ id: USER_ID, email: 'ops@example.com' });
+      let priorNotification = null;
+      mockDb.notification.findFirst.mockImplementation(async () => priorNotification);
+      mockDb.notification.create.mockImplementation(({ data }) => {
+        priorNotification = { id: 'notif-cooldown', ...data, createdAt: new Date() };
+        return priorNotification;
+      });
+      mockDb.notification.update.mockImplementation(({ data }) =>
+        Promise.resolve({ ...priorNotification, ...data, status: 'DELIVERED' }),
+      );
+      const mockSend = jest.fn().mockResolvedValue({ messageId: 'message' });
+      const testRegistry = new ProviderRegistry();
+      testRegistry.register('EMAIL', new EmailProvider({ sendMail: mockSend }));
+      const params = {
+        monitor: MONITOR_FIXTURE,
+        transition: { from: MonitorStatus.UP, to: MonitorStatus.DOWN, timestamp: new Date() },
+        db: mockDb,
+        registry: testRegistry,
+      };
+
+      const first = await dispatchStateChangeNotification(params);
+      const duplicate = await dispatchStateChangeNotification(params);
+
+      expect(first.delivered).toBe(true);
+      expect(duplicate.deduplicated).toBe(true);
+      expect(mockSend).toHaveBeenCalledTimes(1);
+      expect(mockDb.notification.create).toHaveBeenCalledTimes(1);
+      const cooldownQuery = mockDb.notification.findFirst.mock.calls[0][0];
+      expect(Date.now() - cooldownQuery.where.createdAt.gte.getTime()).toBeGreaterThanOrEqual(5 * 60 * 1000 - 100);
+      expect(Date.now() - cooldownQuery.where.createdAt.gte.getTime()).toBeLessThan(5 * 60 * 1000 + 100);
+    });
+
+    it('does not persist or log webhook credentials when delivery fails', async () => {
+      const secretValue = 'webhook-secret-marker';
+      mockDb.notificationChannelEndpoint.findMany.mockResolvedValue([{
+        id: 'channel-slack-1',
+        name: 'Slack production',
+        channel: 'SLACK',
+        recipient: `https://hooks.slack.com/services/${secretValue}`,
+      }]);
+      const testRegistry = new ProviderRegistry();
+      testRegistry.register('SLACK', {
+        send: jest.fn().mockRejectedValue(new Error(`Authorization: Bearer ${secretValue}`)),
+      });
+      const errorSpy = jest.spyOn(logger, 'error').mockImplementation(() => {});
+
+      try {
+        await dispatchStateChangeNotification({
+          monitor: MONITOR_FIXTURE,
+          transition: { from: MonitorStatus.UP, to: MonitorStatus.DOWN, timestamp: new Date() },
+          db: mockDb,
+          registry: testRegistry,
+        });
+      } finally {
+        errorSpy.mockRestore();
+      }
+
+      expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(secretValue);
+      expect(JSON.stringify(mockDb.notification.create.mock.calls)).not.toContain(secretValue);
+    });
   });
 
   // ── Fault Isolation: Notification Failures Do Not Break Monitoring ─────────
@@ -516,6 +581,73 @@ describe('Notification System for Monitoring State Changes', () => {
           }),
         }),
       );
+    });
+
+    it('creates a notification channel owned by the authenticated account', async () => {
+      mockDb.notificationChannelEndpoint.create.mockImplementation(({ data }) =>
+        Promise.resolve({ id: 'channel-email-1', ...data, createdAt: new Date(), updatedAt: new Date() }),
+      );
+
+      const res = await request(app)
+        .post('/api/v1/notifications/channels')
+        .set('Authorization', AUTH_HEADER)
+        .send({ channel: 'EMAIL', name: 'Operations', recipient: 'ops@example.com' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.data.channel).toBe('EMAIL');
+      expect(mockDb.notificationChannelEndpoint.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: USER_ID, name: 'Operations' }),
+      });
+    });
+
+    it('rejects a Slack hook URL outside the allowed host even when it is vault-backed', async () => {
+      mockDb.secret.findFirst.mockResolvedValue({
+        id: 'secret-slack-url',
+        userId: USER_ID,
+        kind: 'SLACK_WEBHOOK_URL',
+        ...getVault().encrypt('https://hooks.slack.com.evil.example/services/a/b/c'),
+      });
+
+      const res = await request(app)
+        .post('/api/v1/notifications/channels')
+        .set('Authorization', AUTH_HEADER)
+        .send({
+          channel: 'SLACK',
+          name: 'Unsafe Slack',
+          targetSecretId: 'secret-slack-url',
+        });
+
+      expect(res.status).toBe(400);
+      expect(mockDb.notificationChannelEndpoint.create).not.toHaveBeenCalled();
+    });
+
+    it('sends a test message only through an owned notification channel', async () => {
+      mockDb.notificationChannelEndpoint.findFirst.mockResolvedValue({
+        id: 'channel-email-1',
+        userId: USER_ID,
+        name: 'Operations',
+        channel: 'EMAIL',
+        recipient: 'ops@example.com',
+      });
+      const send = jest.fn().mockResolvedValue({ success: true });
+      const previousProvider = defaultRegistry.get('EMAIL');
+      defaultRegistry.register('EMAIL', { send });
+
+      let res;
+      try {
+        res = await request(app)
+          .post('/api/v1/notifications/channels/channel-email-1/test')
+          .set('Authorization', AUTH_HEADER);
+      } finally {
+        defaultRegistry.register('EMAIL', previousProvider);
+      }
+
+      expect(res.status).toBe(200);
+      expect(res.body.data.delivered).toBe(true);
+      expect(send).toHaveBeenCalledWith(expect.objectContaining({
+        recipient: 'ops@example.com',
+        subject: 'PulseWatch test message',
+      }));
     });
 
     it('POST /api/v1/notifications/:id/retry triggers notification retry', async () => {

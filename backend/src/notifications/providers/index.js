@@ -3,6 +3,8 @@
 const BaseNotificationProvider = require('./baseProvider');
 const EmailProvider = require('./emailProvider');
 const WebhookProvider = require('./webhookProvider');
+const SlackProvider = require('./slackProvider');
+const TelegramProvider = require('./telegramProvider');
 
 class ProviderRegistry {
   constructor() {
@@ -10,6 +12,8 @@ class ProviderRegistry {
     // Register default built-in providers
     this.register('EMAIL', new EmailProvider());
     this.register('WEBHOOK', new WebhookProvider());
+    this.register('SLACK', new SlackProvider());
+    this.register('TELEGRAM', new TelegramProvider());
   }
 
   register(channel, provider) {
@@ -41,6 +45,10 @@ module.exports = {
   BaseNotificationProvider,
   EmailProvider,
   WebhookProvider,
+  SlackProvider,
+  TelegramProvider,
+  validateSlackHook: SlackProvider.validateSlackHook,
+  validateWebhookUrl: WebhookProvider.validateWebhookUrl,
   ProviderRegistry,
   defaultRegistry,
 };

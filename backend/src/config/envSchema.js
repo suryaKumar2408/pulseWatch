@@ -87,6 +87,15 @@ const envSchema = z.object({
     .default(true),
   SCHEDULER_TICK_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
+  TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
+  EMAIL_API_URL: z.string().url().refine((value) => {
+    try {
+      return new URL(value).protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'EMAIL_API_URL must use HTTPS').optional(),
+  EMAIL_API_KEY: z.string().min(1).optional(),
 }).superRefine((environment, context) => {
   let keys;
   try {

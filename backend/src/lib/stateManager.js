@@ -321,6 +321,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
               cause:           storedErrorMessage(checkResult.errorMessage) ?? 'Outage detected: 3 consecutive check failures',
               errorCode:       checkResult.errorCode ?? null,
               statusCode:      checkResult.statusCode ?? null,
+              responseBodyEmpty: checkResult.statusCode === 200 && checkResult.responseSnippet === '',
             },
           });
 
