@@ -1,6 +1,7 @@
 'use strict';
 
 const { z } = require('zod');
+const { parseVaultKeys } = require('../lib/secretVault');
 
 function isAllowedOrigins(value) {
   const origins = value.split(',').map((origin) => origin.trim());
@@ -59,6 +60,18 @@ const envSchema = z.object({
     .string()
     .min(32, 'JWT_SECRET must be at least 32 characters')
     .refine(isStrongJwtSecret, 'JWT_SECRET must have high entropy and not be a placeholder'),
+  VAULT_KEYS: z
+    .string()
+    .min(1, 'VAULT_KEYS is required')
+    .refine((value) => {
+      try {
+        parseVaultKeys(value);
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'VAULT_KEYS must be a JSON object of key ids and base64-encoded 32-byte values'),
+  VAULT_CURRENT_KEY_ID: z.string().min(1, 'VAULT_CURRENT_KEY_ID is required'),
   JWT_EXPIRES_IN: z
     .string()
     .regex(/^(?:[1-9]|1[0-5])m$/, 'JWT_EXPIRES_IN must be between 1m and 15m')
@@ -74,6 +87,20 @@ const envSchema = z.object({
     .default(true),
   SCHEDULER_TICK_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
+}).superRefine((environment, context) => {
+  let keys;
+  try {
+    keys = parseVaultKeys(environment.VAULT_KEYS);
+  } catch {
+    return;
+  }
+  if (!keys[environment.VAULT_CURRENT_KEY_ID]) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['VAULT_CURRENT_KEY_ID'],
+      message: 'VAULT_CURRENT_KEY_ID must match an id in VAULT_KEYS',
+    });
+  }
 });
 
 class EnvironmentValidationError extends Error {

@@ -20,6 +20,14 @@ function createMockDb() {
       delete:     jest.fn(),
       count:      jest.fn(),
     },
+    secret: {
+      create:     jest.fn(),
+      findUnique: jest.fn(),
+      findFirst:  jest.fn(),
+      findMany:   jest.fn(),
+      update:     jest.fn(),
+      delete:     jest.fn(),
+    },
     checkResult: {
       create:   jest.fn(({ data } = {}) => Promise.resolve({ id: 'mock-check-id', ...data })),
       findMany: jest.fn().mockResolvedValue([]),

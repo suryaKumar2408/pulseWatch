@@ -20,6 +20,7 @@
 const { performance } = require('perf_hooks');
 const logger = require('./logger');
 const { safeFetch, SafeFetchError } = require('../net/safeFetch');
+const { SecretString } = require('./secretVault');
 
 // ── Error code constants ───────────────────────────────────────────────────────
 
@@ -262,14 +263,23 @@ async function checkMonitor(monitor, options = {}) {
 
   try {
     const fetchImpl = options._safeFetch ?? safeFetch;
-    const finalResponse = await fetchImpl(url, {
+    const requestOptions = {
       method,
       timeoutMs: Math.max(1, timeoutSeconds * 1000),
       maxResponseBytes: options.maxResponseBytes,
       headers: MONITOR_HEADERS,
       signal: options.signal,
       ...(options._safeFetchOptions || {}),
+    };
+    const makeRequest = (authorizationToken) => fetchImpl(url, {
+      ...requestOptions,
+      headers: authorizationToken
+        ? { ...requestOptions.headers, Authorization: `Bearer ${authorizationToken}` }
+        : requestOptions.headers,
     });
+    const finalResponse = options.authorizationToken instanceof SecretString
+      ? await options.authorizationToken.withValue(makeRequest)
+      : await makeRequest(null);
 
     const responseTimeMs = Math.round(performance.now() - startTime);
     const statusCode     = finalResponse.status;

@@ -5,7 +5,10 @@ const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { listNotificationsSchema } = require('../lib/validators/notification');
-const { retryNotification } = require('../notifications/notificationService');
+const {
+  retryNotification,
+  maskWebhookRecipient,
+} = require('../notifications/notificationService');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 
 const router = Router();
@@ -49,7 +52,7 @@ router.get('/', validateRequest({ query: listNotificationsSchema }), async (req,
   ]);
 
   return res.json({
-    data: notifications,
+    data: notifications.map(maskWebhookRecipient),
     pagination: {
       page,
       limit,
@@ -83,7 +86,10 @@ router.post('/:id/retry', validateRequest({ params: idParamsSchema }), async (re
 
   const result = await retryNotification(notification.id, { db });
 
-  return res.json({ data: result.notification, delivered: result.delivered });
+  return res.json({
+    data: maskWebhookRecipient(result.notification),
+    delivered: result.delivered,
+  });
 });
 
 module.exports = router;

@@ -6,8 +6,13 @@ Use a supported Linux VPS with Docker Engine and the Docker Compose v2 plugin.
 Keep the repository's `.env` file and database backups out of version control.
 
 1. Copy `.env.example` to `.env`. Set `POSTGRES_PASSWORD` and `JWT_SECRET` to
-   separate random values (for example, `openssl rand -hex 32`). Set
-   `CORS_ORIGIN` to the public HTTPS origin of the frontend.
+   separate random values (for example, `openssl rand -hex 32`). Generate a
+   separate 32-byte vault key with
+   `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"`.
+   Set `VAULT_KEYS` to a JSON object mapping `VAULT_CURRENT_KEY_ID` (for example
+   `v1`) to that base64 value. Set `CORS_ORIGIN` to the public HTTPS origin of
+   the frontend. Keep all secrets in the private `.env` file or a secrets
+   manager; never commit them or bake them into images.
 2. Start the stack and build the application images:
 
    ```sh
@@ -84,3 +89,39 @@ file and target environment before proceeding.
 
 Do not use `docker compose down -v` for routine maintenance: it removes the
 named database and Redis volumes.
+
+## Secret vault and key rotation
+
+The API accepts secrets of kind `MONITOR_AUTH_TOKEN`, `SLACK_WEBHOOK_URL`,
+`TELEGRAM_BOT_SETTINGS`, or `SIGNING_SECRET` at `/api/v1/secrets`. Secret values
+are encrypted with AES-256-GCM before storage. Secret responses return only
+`[REDACTED]`; monitor credentials can be linked by `authSecretId`, and are
+decrypted only by the worker immediately before a check. Store structured
+Telegram settings as a JSON string. Secret names are user-scoped and unique.
+
+`VAULT_KEYS` is a JSON object whose values are base64-encoded 32-byte keys.
+`VAULT_CURRENT_KEY_ID` must name one of those keys. Every API, scheduler, and
+worker process needs the same key set. Preserve old keys while any stored row
+still uses them; losing a key makes those rows unrecoverable. Keep protected
+copies of the keys with database backups.
+
+Rotate without downtime in this order:
+
+1. Add a newly generated key under a new ID in `VAULT_KEYS`, retain the old
+   key, set `VAULT_CURRENT_KEY_ID` to the new ID, and deploy the updated
+   environment to all services.
+2. Run the rotation script from the worker image:
+
+   ```sh
+   docker compose exec worker node src/scripts/rotateVaultKeys.js
+   ```
+
+   It re-encrypts records in batches, emits only the number processed, and can
+   be safely rerun if interrupted.
+3. After successful rotation and a protected backup, remove the old key from
+   `VAULT_KEYS` and redeploy all services. Do not remove a key before the
+   script has completed.
+
+Secret API values are write-only. To replace a value, send a new value with
+`PATCH /api/v1/secrets/:id`; there is no endpoint that returns decrypted
+values.

@@ -16,11 +16,21 @@
 const { getDb } = require('../lib/db');
 const { defaultRegistry } = require('./providers');
 const logger = require('../lib/logger');
+const { MASKED_SECRET } = require('../lib/secretVault');
 
 const NotificationEvents = Object.freeze({
   MONITOR_DOWN:      'MONITOR_DOWN',
   MONITOR_RECOVERED: 'MONITOR_RECOVERED',
 });
+
+function maskWebhookRecipient(notification) {
+  if (!notification || notification.channel !== 'WEBHOOK') return notification;
+  const sanitized = { ...notification, recipient: MASKED_SECRET };
+  if (typeof sanitized.error === 'string' && notification.recipient) {
+    sanitized.error = sanitized.error.split(notification.recipient).join(MASKED_SECRET);
+  }
+  return sanitized;
+}
 
 /**
  * Formats subject and body for a state change alert.
@@ -167,7 +177,12 @@ async function dispatchStateChangeNotification(params = {}) {
     });
 
     logger.info(
-      { notificationId: updated.id, monitorId: monitor.id, event, recipient },
+      {
+        notificationId: updated.id,
+        monitorId: monitor.id,
+        event,
+        recipient: channel === 'WEBHOOK' ? MASKED_SECRET : recipient,
+      },
       'Notification successfully delivered',
     );
 
@@ -178,8 +193,8 @@ async function dispatchStateChangeNotification(params = {}) {
       {
         notificationId: notificationRecord.id,
         monitorId:      monitor.id,
-        recipient,
-        err:            deliveryErr.message,
+        recipient: channel === 'WEBHOOK' ? MASKED_SECRET : recipient,
+        err: channel === 'WEBHOOK' ? 'Webhook delivery failed' : deliveryErr.message,
       },
       'Notification delivery failed — recorded for recovery',
     );
@@ -190,7 +205,9 @@ async function dispatchStateChangeNotification(params = {}) {
         where: { id: notificationRecord.id },
         data: {
           status:   'FAILED',
-          error:    deliveryErr.message || 'Delivery error',
+          error: channel === 'WEBHOOK'
+            ? 'Webhook delivery failed'
+            : (deliveryErr.message || 'Delivery error'),
           attempts: { increment: 1 },
         },
       });
@@ -199,7 +216,11 @@ async function dispatchStateChangeNotification(params = {}) {
     }
 
     // Fault isolation: Return failed result without throwing
-    return { notification: updatedFailed, delivered: false, error: deliveryErr.message };
+    return {
+      notification: updatedFailed,
+      delivered: false,
+      error: channel === 'WEBHOOK' ? 'Webhook delivery failed' : deliveryErr.message,
+    };
   }
 }
 
@@ -260,12 +281,15 @@ async function retryNotification(notificationId, options = {}) {
       where: { id: notification.id },
       data: {
         status:   'FAILED',
-        error:    err.message || 'Retry delivery error',
+        error: notification.channel === 'WEBHOOK'
+          ? 'Webhook delivery failed'
+          : (err.message || 'Retry delivery error'),
         attempts: { increment: 1 },
       },
     });
 
-    return { notification: updated, delivered: false, error: err.message };
+    const error = notification.channel === 'WEBHOOK' ? 'Webhook delivery failed' : err.message;
+    return { notification: updated, delivered: false, error };
   }
 }
 
@@ -274,4 +298,5 @@ module.exports = {
   formatNotificationContent,
   dispatchStateChangeNotification,
   retryNotification,
+  maskWebhookRecipient,
 };

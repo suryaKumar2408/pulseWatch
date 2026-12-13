@@ -21,6 +21,7 @@ const { processCheckResult } = require('../lib/stateManager');
 const { dispatchStateChangeNotification } = require('../notifications/notificationService');
 const config = require('../config');
 const logger = require('../lib/logger');
+const { getVault } = require('../lib/secretVault');
 
 const DEFAULT_CONCURRENCY = 10;
 
@@ -61,7 +62,22 @@ async function processMonitorCheckJob(job, dependencies = {}) {
   }
 
   // safeFetch enforces the destination policy immediately before connecting.
-  const checkResult = await checkFn(monitor);
+  let checkOptions;
+  if (monitor.authSecretId) {
+    const secret = await db.secret.findFirst({
+      where: {
+        id: monitor.authSecretId,
+        userId: monitor.userId,
+        kind: 'MONITOR_AUTH_TOKEN',
+      },
+    });
+    if (!secret) throw new Error('Configured monitor auth secret is unavailable');
+    const decryptSecret = dependencies.decryptSecret ?? ((record) => getVault().decrypt(record));
+    checkOptions = { authorizationToken: decryptSecret(secret) };
+  }
+  const checkResult = checkOptions
+    ? await checkFn(monitor, checkOptions)
+    : await checkFn(monitor);
 
   // 3. Update monitor state and persist check result in PostgreSQL
   // Note: Database errors will throw here and trigger BullMQ job retry

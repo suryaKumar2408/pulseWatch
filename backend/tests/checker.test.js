@@ -86,6 +86,24 @@ describe('HTTP Health-Check Engine', () => {
   // ── Successful Responses ───────────────────────────────────────────────────
 
   describe('Successful responses', () => {
+    it('sends a monitor auth token as a bearer header without exposing its wrapper', async () => {
+      const { SecretString } = require('../src/lib/secretVault');
+      const safeFetch = jest.fn().mockResolvedValue({ status: 200 });
+      const authorizationToken = new SecretString('monitor-auth-token');
+
+      const result = await checker.checkMonitor({
+        url: 'https://example.com/health',
+        expectedCodes: [200],
+      }, {
+        authorizationToken,
+        _safeFetch: safeFetch,
+      });
+
+      expect(result.success).toBe(true);
+      expect(safeFetch.mock.calls[0][1].headers.Authorization).toBe('Bearer monitor-auth-token');
+      expect(String(authorizationToken)).toBe('[REDACTED]');
+    });
+
     it('returns success: true for 200 OK with default settings', async () => {
       const result = await checkMonitor({
         url: `${serverUrl}/health`,

@@ -12,6 +12,7 @@ const { listIncidentsSchema } = require('../lib/validators/incident');
 const { listNotificationsSchema } = require('../lib/validators/notification');
 const { analyticsQuerySchema } = require('../lib/validators/analytics');
 const { getMonitorAnalytics } = require('../analytics/analyticsService');
+const { maskWebhookRecipient } = require('../notifications/notificationService');
 const { validateUrlSsrf } = require('../lib/ssrf');
 const { validateRequest, idParamsSchema } = require('../middleware/validateRequest');
 
@@ -51,6 +52,15 @@ async function requireMonitorOwnership(db, monitorId, userId) {
   return monitor;
 }
 
+async function assertMonitorAuthSecret(db, secretId, userId) {
+  if (secretId == null) return;
+  const secret = await db.secret.findFirst({
+    where: { id: secretId, userId, kind: 'MONITOR_AUTH_TOKEN' },
+    select: { id: true },
+  });
+  if (!secret) throw createError('Monitor auth secret not found', 400, 'VALIDATION_ERROR');
+}
+
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
 router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res) => {
@@ -59,6 +69,7 @@ router.post('/', validateRequest({ body: createMonitorSchema }), async (req, res
   await assertUrlSafe(data.url);
 
   const db = getDb();
+  await assertMonitorAuthSecret(db, data.authSecretId, req.user.id);
   const monitor = await db.monitor.create({
     data: {
       ...data,
@@ -230,7 +241,7 @@ router.get('/:id/notifications', validateRequest({ params: idParamsSchema, query
   ]);
 
   return res.json({
-    data: notifications,
+    data: notifications.map(maskWebhookRecipient),
     pagination: {
       page,
       limit,
@@ -275,6 +286,10 @@ router.patch('/:id', validateRequest({ params: idParamsSchema, body: updateMonit
 
   // Ownership check — ensures we update only records owned by this user
   const existing = await requireMonitorOwnership(db, req.params.id, req.user.id);
+  const authSecretId = data.authSecretId === undefined
+    ? existing.authSecretId
+    : data.authSecretId;
+  await assertMonitorAuthSecret(db, authSecretId, req.user.id);
 
   // Validate cross-field constraints between incoming updates and existing values
   const effectiveTimeout = data.timeoutSeconds ?? existing.timeoutSeconds;

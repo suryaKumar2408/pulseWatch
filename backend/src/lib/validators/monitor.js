@@ -66,6 +66,7 @@ const monitorBaseSchema = z.object({
     .default([200]),
 
   enabled: z.boolean().default(true),
+  authSecretId: z.string().min(1).max(128).nullable().optional(),
 }).strict();
 
 // ── Create ────────────────────────────────────────────────────────────────────
