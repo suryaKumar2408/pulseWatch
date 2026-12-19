@@ -30,6 +30,23 @@ const onboardingRouter = require('./routes/onboarding');
 const feedbackRouter = require('./routes/feedback');
 const adminRouter = require('./routes/admin');
 
+const routeMounts = [
+  { path: '/api/health', router: healthRouter },
+  { path: '/api/v1/auth', router: authRouter },
+  { path: '/api/v1/monitors', router: monitorsRouter },
+  { path: '/api/v1/incidents', router: incidentsRouter },
+  { path: '/api/v1/notifications', router: notificationsRouter },
+  { path: '/api/v1/analytics', router: analyticsRouter },
+  { path: '/api/v1/secrets', router: secretsRouter },
+  { path: '/api/v1/workspaces', router: workspacesRouter },
+  { path: '/api/clients', router: clientsRouter },
+  { path: '/api/reports', router: monthlyReportsRouter },
+  { path: '/api/v1/onboarding', router: onboardingRouter },
+  { path: '/api/v1/feedback', router: feedbackRouter },
+  { path: '/api/v1/admin', router: adminRouter },
+  { path: '/api/public/status', router: publicStatusRouter },
+];
+
 /**
  * Creates and configures the Express application.
  * Exported as a factory to allow clean instantiation in tests.
@@ -108,24 +125,11 @@ function createApp() {
   app.use(express.urlencoded({ extended: false, limit: '512kb' }));
 
   // ── Routes ───────────────────────────────────────────────────────────────
-  app.use('/api/health', healthRouter);
+  app.use(routeMounts[0].path, routeMounts[0].router);
   app.get('/health', healthRouter.livenessHandler);
   app.get('/ready', healthRouter.readinessHandler);
 
-  // Versioned API
-  app.use('/api/v1/auth',          authRouter);
-  app.use('/api/v1/monitors',      monitorsRouter);
-  app.use('/api/v1/incidents',     incidentsRouter);
-  app.use('/api/v1/notifications', notificationsRouter);
-  app.use('/api/v1/analytics',     analyticsRouter);
-  app.use('/api/v1/secrets',       secretsRouter);
-  app.use('/api/v1/workspaces',    workspacesRouter);
-  app.use('/api/clients',          clientsRouter);
-  app.use('/api/reports',          monthlyReportsRouter);
-  app.use('/api/v1/onboarding',    onboardingRouter);
-  app.use('/api/v1/feedback',      feedbackRouter);
-  app.use('/api/v1/admin',         adminRouter);
-  app.use('/api/public/status',    publicStatusRouter);
+  routeMounts.slice(1).forEach(({ path, router }) => app.use(path, router));
 
   // ── 404 handler ──────────────────────────────────────────────────────────
   app.use((_req, res) => {
@@ -143,5 +147,8 @@ function createApp() {
 
   return app;
 }
+
+createApp.routeMounts = routeMounts;
+createApp.SESSION_COOKIE_PATH = authRouter.SESSION_COOKIE_PATH;
 
 module.exports = createApp;

@@ -1,5 +1,8 @@
 import axios from 'axios';
 
+export const AUTH_UNAUTHORIZED_EVENT = 'pulsewatch:unauthorized';
+let hasRedirectedToLogin = false;
+
 /**
  * Pre-configured axios instance.
  *
@@ -25,8 +28,14 @@ api.interceptors.response.use(
       // Remove credentials left by older localStorage-based releases.
       localStorage.removeItem('pw_token');
       localStorage.removeItem('pw_user');
+      window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
       // Only redirect if not already on an auth page to avoid infinite loops
-      if (!window.location.pathname.startsWith('/login') && !window.location.pathname.startsWith('/register')) {
+      if (
+        !hasRedirectedToLogin
+        && !window.location.pathname.startsWith('/login')
+        && !window.location.pathname.startsWith('/register')
+      ) {
+        hasRedirectedToLogin = true;
         window.location.href = '/login';
       }
     }

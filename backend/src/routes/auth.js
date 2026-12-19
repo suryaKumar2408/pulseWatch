@@ -15,6 +15,9 @@ const { revokeToken } = require('../lib/tokenBlocklist');
 const { validateRequest } = require('../middleware/validateRequest');
 
 const router = Router();
+const SESSION_COOKIE = 'pw_session';
+const SESSION_COOKIE_PATH = '/api';
+const LEGACY_SESSION_COOKIE_PATH = '/api/v1';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -34,22 +37,23 @@ function signToken(userId) {
   });
 }
 
-function setSessionCookie(res, token) {
-  res.cookie('pw_session', token, {
+function sessionCookieOptions(path) {
+  return {
     httpOnly: true,
     secure: config.NODE_ENV === 'production',
     sameSite: 'strict',
-    path: '/api/v1',
-  });
+    path,
+  };
+}
+
+function setSessionCookie(res, token) {
+  res.clearCookie(SESSION_COOKIE, sessionCookieOptions(LEGACY_SESSION_COOKIE_PATH));
+  res.cookie(SESSION_COOKIE, token, sessionCookieOptions(SESSION_COOKIE_PATH));
 }
 
 function clearSessionCookie(res) {
-  res.clearCookie('pw_session', {
-    httpOnly: true,
-    secure: config.NODE_ENV === 'production',
-    sameSite: 'strict',
-    path: '/api/v1',
-  });
+  res.clearCookie(SESSION_COOKIE, sessionCookieOptions(SESSION_COOKIE_PATH));
+  res.clearCookie(SESSION_COOKIE, sessionCookieOptions(LEGACY_SESSION_COOKIE_PATH));
 }
 
 function isSupportedBcryptHash(hash) {
@@ -185,4 +189,5 @@ router.get('/me', requireAuth, validateRequest(), async (req, res) => {
   });
 });
 
+router.SESSION_COOKIE_PATH = SESSION_COOKIE_PATH;
 module.exports = router;

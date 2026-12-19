@@ -1,0 +1,57 @@
+.dh-loading {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.dh-loading__block {
+  display: block;
+  height: 4.5rem;
+  border-radius: 1.25rem;
+  background: var(--dh-border);
+  animation: dh-loading-pulse 1.2s cubic-bezier(.22, 1, .36, 1) infinite alternate;
+}
+
+@keyframes dh-loading-pulse {
+  from {
+    opacity: 0.45;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.dh-empty-state,
+.dh-error-state {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  padding: 2rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 1.25rem;
+  background: var(--dh-surface-2);
+}
+
+.dh-empty-state h2,
+.dh-error-state h2 {
+  margin: 0;
+  color: var(--dh-ink);
+  font-family: var(--dh-font-display);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.dh-empty-state p,
+.dh-error-state p {
+  margin: 0;
+  color: var(--dh-ink);
+  opacity: 0.72;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-loading__block {
+    animation: none;
+  }
+}

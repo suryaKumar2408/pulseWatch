@@ -1,0 +1,22 @@
+.dh-landing {
+  position: relative;
+  isolation: isolate;
+}
+
+.dh-landing > header,
+.dh-landing > main,
+.dh-landing > footer {
+  position: relative;
+  z-index: 1;
+}
+
+.dh-ripple-overlay {
+  position: fixed;
+  z-index: 4;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+  contain: strict;
+}

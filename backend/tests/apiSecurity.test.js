@@ -30,7 +30,7 @@ const { clearBlocklist } = require('../src/lib/tokenBlocklist');
 
 function getSessionToken(response) {
   const sessionCookie = response.headers['set-cookie']
-    .find((cookie) => cookie.startsWith('pw_session='));
+    .find((cookie) => cookie.startsWith('pw_session=') && cookie.includes('; Path=/api;'));
   return sessionCookie.split(';')[0].slice('pw_session='.length);
 }
 

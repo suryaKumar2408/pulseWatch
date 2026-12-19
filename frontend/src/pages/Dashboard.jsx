@@ -22,6 +22,7 @@ import EmptyState from '../components/ui/EmptyState';
 import ErrorBanner from '../components/ui/ErrorBanner';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import { TableRowSkeleton } from '../components/ui/LoadingSkeleton';
+import { BRAND } from '../config/brand.js';
 
 function formatRelativeTime(dateString) {
   if (!dateString) return 'Never';
@@ -127,7 +128,7 @@ export default function Dashboard() {
           setErrorMessage(
             err.response?.data?.error?.message ||
             err.message ||
-            'Failed to synchronize dashboard telemetry with PulseWatch backend.'
+            `Failed to synchronize dashboard telemetry with ${BRAND.name}.`
           );
         }
       } finally {
@@ -198,7 +199,7 @@ export default function Dashboard() {
       setErrorMessage(
         err.response?.data?.error?.message ||
         err.message ||
-        'Failed to synchronize dashboard telemetry with PulseWatch backend.'
+        `Failed to synchronize dashboard telemetry with ${BRAND.name}.`
       );
     } finally {
       setIsRefreshing(false);

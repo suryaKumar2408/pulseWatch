@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   PulseWatch Design System
+   Downhint application styles
    Root CSS custom properties and global styles
    ═══════════════════════════════════════════════════════════════════════════ */
 
@@ -59,8 +59,8 @@
   --color-info:           #3b82f6;
 
   /* Typography */
-  --font-sans:    'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono:    'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+  --font-sans:    'Inter Variable', 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono:    'JetBrains Mono Variable', 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
 
   --text-xs:      0.75rem;
   --text-sm:      0.875rem;

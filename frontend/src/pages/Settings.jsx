@@ -14,6 +14,7 @@ import {
   User,
 } from 'lucide-react';
 import api from '../lib/api';
+import { BRAND } from '../config/brand.js';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import ConfirmModal from '../components/ui/ConfirmModal';
@@ -100,7 +101,7 @@ export default function Settings() {
     setIsLoggingOut(true);
     try {
       await logout();
-      toast.info('Signed out of PulseWatch Core');
+      toast.info(`Signed out of ${BRAND.name} Core`);
     } catch {
       // Local session is cleared even if network fails
     } finally {
@@ -161,14 +162,14 @@ export default function Settings() {
               <div className="settings-row-desc">Primary login identity used for session verification and alerts</div>
             </div>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-text-primary)' }}>
-              {user?.email || 'user@pulsewatch.local'}
+              {user?.email || 'user@downhint.live'}
             </span>
           </div>
 
           <div className="settings-row">
             <div>
               <div className="settings-row-label">Workspace Access Role</div>
-              <div className="settings-row-desc">Access authorization level within this PulseWatch fleet</div>
+              <div className="settings-row-desc">Access authorization level within this {BRAND.name} workspace</div>
             </div>
             <span className="tag">Account Administrator</span>
           </div>
@@ -200,7 +201,7 @@ export default function Settings() {
               onClick={() => setLogoutModalOpen(true)}
             >
               <LogOut size={14} />
-              <span>Sign Out of PulseWatch</span>
+              <span>Sign Out of {BRAND.name}</span>
             </button>
           </div>
         </div>
@@ -302,7 +303,7 @@ export default function Settings() {
 
         <div className="settings-section-body">
           <p style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', lineHeight: 1.6 }}>
-            PulseWatch dispatches automated notifications whenever a monitored target changes health state.
+            {BRAND.name} dispatches automated notifications whenever a monitored target changes health state.
             Alerts include root cause analysis, HTTP response codes, and exact outage durations.
           </p>
 
@@ -399,7 +400,7 @@ export default function Settings() {
               <div className="settings-row-desc">Core background scheduler and health probe worker</div>
             </div>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)', color: 'var(--color-text-primary)' }}>
-              PulseWatch v1.0.0 (Production Core)
+              {BRAND.name} v1.0.0 (Production Core)
             </span>
           </div>
 
@@ -449,7 +450,7 @@ export default function Settings() {
         isOpen={logoutModalOpen}
         onClose={() => setLogoutModalOpen(false)}
         onConfirm={handleConfirmLogout}
-        title="Sign Out of PulseWatch"
+        title={`Sign Out of ${BRAND.name}`}
         message="Are you sure you want to sign out? Your session token will be cleared and you will be returned to the login screen."
         confirmText="Sign Out"
         confirmVariant="danger"

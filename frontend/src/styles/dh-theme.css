@@ -1,0 +1,234 @@
+.dh {
+  --dh-ink: #031211;
+  --dh-surface: #E8E4D3;
+  --dh-surface-2: #F4F1E6;
+  --dh-border: #D9D4BF;
+  --dh-accent: #00AEBB;
+  --dh-accent-text: #00717A;
+  --dh-on-accent: #031211;
+  --dh-up: #0FA67A;
+  --dh-degraded: #D99A1F;
+  --dh-down: #E4572E;
+  --dh-font-display: 'Fraunces Variable', Georgia, serif;
+  --dh-font-body: 'Inter Variable', Inter, system-ui, sans-serif;
+  --dh-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
+
+  min-height: 100vh;
+  color: var(--dh-ink);
+  background: var(--dh-surface);
+  font-family: var(--dh-font-body);
+  font-size: 1rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+.dh[data-dh-palette="ocean"] {
+  --dh-ink: #031211;
+  --dh-surface: #E8E4D3;
+  --dh-surface-2: #F4F1E6;
+  --dh-border: #D9D4BF;
+  --dh-accent: #00AEBB;
+  --dh-accent-text: #00717A;
+  --dh-on-accent: #031211;
+}
+
+.dh[data-dh-palette="cocoa"] {
+  --dh-ink: #2B1710;
+  --dh-surface: #EADBC8;
+  --dh-surface-2: #F5ECDD;
+  --dh-border: #D8C6AE;
+  --dh-accent: #19D3C5;
+  --dh-accent-text: #0B6D64;
+  --dh-on-accent: #2B1710;
+}
+
+.dh[data-dh-palette="forest"] {
+  --dh-ink: #12302A;
+  --dh-surface: #DDE6DA;
+  --dh-surface-2: #EBF1E8;
+  --dh-border: #C6D2C2;
+  --dh-accent: #FF2E8A;
+  --dh-accent-text: #B8105F;
+  --dh-on-accent: #0B211D;
+}
+
+.dh *,
+.dh *::before,
+.dh *::after {
+  box-sizing: border-box;
+}
+
+.dh a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.dh button,
+.dh input {
+  font: inherit;
+}
+
+.dh button:focus-visible,
+.dh a:focus-visible,
+.dh input:focus-visible {
+  outline: 2px solid var(--dh-accent-text);
+  outline-offset: 3px;
+}
+
+.dh-container {
+  width: min(100% - 3rem, 72rem);
+  margin-inline: auto;
+}
+
+.dh-section {
+  padding-block: clamp(3.5rem, 8vw, 7rem);
+}
+
+.dh-heading {
+  margin: 0;
+  color: var(--dh-ink);
+  font-family: var(--dh-font-display);
+  font-size: clamp(2.5rem, 5vw, 4.25rem);
+  font-weight: 450;
+  letter-spacing: -0.045em;
+  line-height: 1.05;
+}
+
+.dh-heading em {
+  color: var(--dh-accent-text);
+  font-style: italic;
+  font-weight: 400;
+}
+
+.dh-button {
+  display: inline-flex;
+  min-height: 2.9rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  transition: background-color 320ms cubic-bezier(.22, 1, .36, 1), color 320ms cubic-bezier(.22, 1, .36, 1), border-color 320ms cubic-bezier(.22, 1, .36, 1), transform 320ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.dh-button:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.dh-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.dh-button--primary {
+  color: var(--dh-surface);
+  background: var(--dh-ink);
+}
+
+.dh-button--primary:hover:not(:disabled) {
+  background: var(--dh-accent-text);
+}
+
+.dh-button--secondary {
+  color: var(--dh-ink);
+  border-color: var(--dh-border);
+  background: transparent;
+}
+
+.dh-button--secondary:hover:not(:disabled) {
+  border-color: var(--dh-accent-text);
+}
+
+.dh-button--accent {
+  color: var(--dh-on-accent);
+  background: var(--dh-accent);
+}
+
+.dh-card {
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--dh-border);
+  border-radius: 20px;
+  background: var(--dh-surface-2);
+}
+
+.dh-badge,
+.dh-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 999px;
+  color: var(--dh-ink);
+  background: var(--dh-surface-2);
+  font-size: 0.78rem;
+  font-weight: 550;
+  line-height: 1.2;
+}
+
+.dh-status-badge__dot {
+  width: 0.55rem;
+  height: 0.55rem;
+  flex: none;
+  border-radius: 50%;
+  background: var(--dh-down);
+}
+
+.dh-status-badge--up .dh-status-badge__dot {
+  background: var(--dh-up);
+}
+
+.dh-status-badge--degraded .dh-status-badge__dot {
+  background: var(--dh-degraded);
+}
+
+.dh-status-badge--down .dh-status-badge__dot {
+  background: var(--dh-down);
+}
+
+.dh-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12em;
+  color: var(--dh-ink);
+  font-family: var(--dh-font-display);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.055em;
+  line-height: 1;
+}
+
+.dh-wordmark__mark {
+  width: 1.3em;
+  height: 1.3em;
+  margin-right: 0.25em;
+  overflow: visible;
+  stroke: var(--dh-accent-text);
+  stroke-width: 1.5px;
+}
+
+.dh-wordmark__mark circle:first-child {
+  fill: var(--dh-accent);
+  stroke: none;
+}
+
+.dh-wordmark__hint {
+  color: var(--dh-accent-text);
+  font-style: italic;
+  font-weight: 400;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh *,
+  .dh *::before,
+  .dh *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

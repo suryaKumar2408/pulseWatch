@@ -1,4 +1,4 @@
-# PulseWatch
+# Downhint
 
 **Application health and uptime monitoring platform.**
 

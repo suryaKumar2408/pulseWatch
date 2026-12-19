@@ -65,6 +65,9 @@ routes) and request validation.
 `POST /api/v1/notifications/:id/retry` are outbound side effects and therefore
 require OWNER-only `channel:update` and `notification:retry` permissions.
 
+The HttpOnly session cookie uses the `/api` path so it is sent to both versioned
+API routes and authenticated routes mounted directly under `/api`.
+
 ## Migration backup and rollback
 
 **Before deploying the workspace migration, take and verify a full PostgreSQL

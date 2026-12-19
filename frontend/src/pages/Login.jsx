@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { Mail, Lock, Eye, EyeOff, AlertCircle, CheckCircle } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
+import { BRAND } from '../config/brand.js';
 import AuthLayout from './AuthLayout';
 
 export default function Login() {
@@ -58,14 +59,16 @@ export default function Login() {
 
         {/* Header */}
         <div className="pa-card-header">
-          <Link to="/" className="pa-logo" aria-label="PulseWatch home">
+          <Link to="/" className="pa-logo" aria-label={`${BRAND.name} home`}>
             <div className="pa-logo-icon" aria-hidden="true">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
                 <path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2zm0 18a8 8 0 1 1 8-8 8 8 0 0 1-8 8z" fill="rgba(255,255,255,0.3)"/>
                 <path d="M12 6v6l4 2-1.5 2.6L9 14V6z" fill="white"/>
               </svg>
             </div>
-            <span className="pa-logo-name">Pulse<span>Watch</span></span>
+            <span className="pa-logo-name">
+              {BRAND.name.slice(0, 4)}<span>{BRAND.name.slice(4)}</span>
+            </span>
           </Link>
 
           <h1 className="pa-card-title">Welcome back</h1>
@@ -91,7 +94,7 @@ export default function Login() {
                 id="login-email"
                 type="email"
                 className="pa-input"
-                placeholder="developer@pulsewatch.io"
+                placeholder="developer@downhint.live"
                 autoComplete="email"
                 required
                 value={email}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import api from '../lib/api';
+import api, { AUTH_UNAUTHORIZED_EVENT } from '../lib/api';
 import { AuthContext } from './authContext';
 
 export { AuthContext };
@@ -7,6 +7,18 @@ export { AuthContext };
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      localStorage.removeItem('pw_token');
+      localStorage.removeItem('pw_user');
+      setUser(null);
+      setIsLoading(false);
+    }
+
+    window.addEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(AUTH_UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, []);
 
   // Initial session restoration & validation on mount
   useEffect(() => {

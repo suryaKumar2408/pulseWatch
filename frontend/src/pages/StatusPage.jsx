@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../lib/api';
+import { BRAND } from '../config/brand.js';
 import './StatusPage.css';
 
 const STATUS_LABELS = {
@@ -104,7 +105,7 @@ export default function StatusPage() {
       <header className={`public-status-header is-${overallStatus.toLowerCase()}`}>
         <div className="public-status-brand">
           <span className="public-status-mark" aria-hidden="true" />
-          <span>PulseWatch Status</span>
+          <span>{BRAND.name} Status</span>
         </div>
         <h1>{page.title}</h1>
         <p className="public-status-subtitle">Live service health and recent updates</p>
@@ -168,7 +169,7 @@ export default function StatusPage() {
       </div>
 
       <footer className="public-status-footer">
-        <Link to="/">Status page by PulseWatch</Link>
+        <Link to="/">Status page by {BRAND.name}</Link>
       </footer>
     </main>
   );

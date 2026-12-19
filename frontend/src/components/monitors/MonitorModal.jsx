@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Activity, AlertCircle, Globe, Loader2, X } from 'lucide-react';
 import api from '../../lib/api';
 import ToggleSwitch from '../ui/ToggleSwitch';
+import { BRAND } from '../../config/brand.js';
 
 const HTTP_METHODS = ['GET', 'HEAD'];
 
@@ -417,7 +418,7 @@ export default function MonitorModal({
                   Active Polling
                 </div>
                 <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
-                  When enabled, PulseWatch worker continuously probes this endpoint.
+                  When enabled, the {BRAND.name} worker continuously probes this endpoint.
                 </div>
               </div>
 

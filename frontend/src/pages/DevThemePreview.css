@@ -1,0 +1,283 @@
+.dh-theme-preview-container {
+  padding-block: 3rem 5rem;
+}
+
+.dh-theme-preview-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 2rem;
+  margin-bottom: 2rem;
+}
+
+.dh-theme-preview-header .dh-heading {
+  margin-top: 0.75rem;
+  font-size: clamp(2.5rem, 5vw, 3.5rem);
+}
+
+.dh-theme-preview-header > div > p {
+  margin: 0.75rem 0 0;
+}
+
+.dh-theme-switcher,
+.dh-theme-input {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--dh-ink);
+  font-size: 0.8rem;
+}
+
+.dh-theme-switcher select,
+.dh-theme-input input {
+  min-height: 2.8rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 10px;
+  color: var(--dh-ink);
+  background: var(--dh-surface-2);
+}
+
+.dh-theme-switcher select {
+  min-width: 10rem;
+  text-transform: capitalize;
+}
+
+.dh-theme-input input::placeholder {
+  color: var(--dh-ink);
+}
+
+.dh-theme-palette-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 1rem;
+}
+
+.dh-theme-palette {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  padding: 1.25rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 20px;
+  background: var(--dh-surface);
+}
+
+.dh-theme-palette-title,
+.dh-theme-sample-title,
+.dh-theme-preview-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+}
+
+.dh-theme-palette-title h2 {
+  margin: 0;
+  color: var(--dh-ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.dh-theme-palette-title > span {
+  color: var(--dh-accent-text);
+  font-size: 0.72rem;
+}
+
+.dh-theme-palette .dh-wordmark {
+  font-size: 1.25rem;
+}
+
+.dh-theme-palette .dh-heading {
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
+}
+
+.dh-theme-body-copy,
+.dh-theme-preview-note {
+  margin: 0;
+  color: var(--dh-ink);
+  font-size: 0.78rem;
+}
+
+.dh-theme-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.dh-theme-buttons .dh-button {
+  min-height: 2.45rem;
+  padding-inline: 0.8rem;
+  font-size: 0.75rem;
+}
+
+.dh-theme-sample-card {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+}
+
+.dh-theme-sample-title {
+  justify-content: flex-start;
+  color: var(--dh-ink);
+  font-size: 0.82rem;
+}
+
+.dh-theme-sample-title svg {
+  color: var(--dh-accent-text);
+}
+
+.dh-theme-mono {
+  color: var(--dh-ink);
+  font-family: var(--dh-font-mono);
+  font-size: 0.68rem;
+}
+
+.dh-theme-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.dh-theme-statuses .dh-status-badge {
+  padding-inline: 0.55rem;
+  font-size: 0.68rem;
+}
+
+.dh-theme-preview-note {
+  justify-content: flex-start;
+  font-size: 0.7rem;
+}
+
+.dh-theme-preview-note svg {
+  flex: none;
+  color: var(--dh-accent-text);
+}
+
+.dh-water-lab {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 2rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--dh-border);
+  border-radius: 20px;
+  background: var(--dh-surface-2);
+}
+
+.dh-water-lab-copy,
+.dh-water-lab-controls {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.25rem;
+}
+
+.dh-water-lab-copy h2 {
+  margin: 0.6rem 0 0;
+  color: var(--dh-ink);
+  font-family: var(--dh-font-display);
+  font-size: 1.65rem;
+  font-weight: 450;
+}
+
+.dh-water-lab-copy p {
+  margin: 0.35rem 0 0;
+  color: var(--dh-ink);
+  font-size: 0.8rem;
+}
+
+.dh-water-lab-controls {
+  align-items: stretch;
+}
+
+.dh-water-lab-control {
+  display: grid;
+  width: min(100%, 14rem);
+  grid-template-columns: 1fr auto;
+  gap: 0.4rem 0.75rem;
+  color: var(--dh-ink);
+  font-size: 0.76rem;
+}
+
+.dh-water-lab-control input {
+  grid-column: 1 / -1;
+  width: 100%;
+  accent-color: var(--dh-accent-text);
+}
+
+.dh-water-lab-control output {
+  color: var(--dh-accent-text);
+  font-family: var(--dh-font-mono);
+  font-size: 0.7rem;
+}
+
+.dh-water-lab-preview {
+  position: relative;
+  min-height: 12rem;
+  overflow: hidden;
+  border: 1px solid var(--dh-border);
+  border-radius: 14px;
+  background: var(--dh-surface);
+}
+
+.dh-water-lab-origin,
+.dh-water-lab-wave {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: var(--dh-accent);
+}
+
+.dh-water-lab-wave {
+  width: 3rem;
+  height: 3rem;
+  border: 1px solid var(--dh-accent-text);
+  background: transparent;
+  animation: dh-water-lab-wave 1.9s cubic-bezier(.22, 1, .36, 1) forwards;
+}
+
+@keyframes dh-water-lab-wave {
+  from {
+    opacity: var(--dh-water-wave-alpha, 0.7);
+    transform: translate(-50%, -50%) scale(0.1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-water-lab-wave {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .dh-theme-palette-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 600px) {
+  .dh-theme-preview-header {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .dh-water-lab-copy,
+  .dh-water-lab-controls {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .dh-water-lab-controls {
+    gap: 1rem;
+  }
+}

@@ -27,73 +27,10 @@
   margin-top: var(--space-2);
 }
 
-.clients-table-wrap {
-  overflow-x: auto;
-  background: var(--color-bg-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
-}
-
-.clients-table {
-  width: 100%;
-  border-collapse: collapse;
-  text-align: left;
-}
-
-.clients-table th,
-.clients-table td {
-  padding: var(--space-4) var(--space-5);
-  border-bottom: 1px solid var(--color-border);
-  white-space: nowrap;
-}
-
-.clients-table thead th {
-  color: var(--color-text-muted);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-semibold);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-}
-
-.clients-table tbody tr:last-child th,
-.clients-table tbody tr:last-child td {
-  border-bottom: 0;
-}
-
-.clients-table tbody th {
-  font-weight: var(--weight-medium);
-}
-
-.client-name-link {
-  color: var(--color-text-primary);
-}
-
-.client-name-link:hover,
 .clients-back-link:hover,
 .client-section-heading a:hover,
 .client-links a:hover {
   color: var(--color-brand-hover);
-}
-
-.client-status-dot {
-  display: inline-block;
-  width: 9px;
-  height: 9px;
-  margin-right: var(--space-2);
-  border-radius: 50%;
-  background: var(--color-pending);
-}
-
-.client-status-up {
-  background: var(--color-up);
-}
-
-.client-status-down {
-  background: var(--color-down);
-}
-
-.client-status-degraded {
-  background: var(--color-degraded);
 }
 
 .clients-empty {
@@ -330,5 +267,153 @@
 
   .client-ssl-days {
     grid-column: 1 / -1;
+  }
+}
+
+.dh-clients {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.dh-clients-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.dh-clients-title {
+  margin: 0;
+  color: var(--dh-ink);
+  font-family: var(--dh-font-display);
+  font-size: 2.5rem;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.dh-clients-summary {
+  margin: 0.5rem 0 0;
+  color: var(--dh-ink);
+  opacity: 0.72;
+}
+
+.dh-clients-fade {
+  animation: dh-clients-fade-up 200ms cubic-bezier(.22, 1, .36, 1) both;
+}
+
+@keyframes dh-clients-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.dh-clients-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem 3rem;
+  margin-bottom: 1.5rem;
+}
+
+.dh-clients-figure {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.dh-clients-figure__value {
+  color: var(--dh-ink);
+  font-family: var(--dh-font-mono);
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.dh-clients-figure__label {
+  color: var(--dh-ink);
+  font-size: 0.85rem;
+  opacity: 0.72;
+}
+
+.dh-clients-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.dh-client-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 1.25rem;
+  background: var(--dh-surface-2);
+  color: var(--dh-ink);
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), border-color 200ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.dh-client-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--dh-accent-text);
+}
+
+.dh-client-card:focus-visible {
+  outline: 2px solid var(--dh-accent-text);
+  outline-offset: 3px;
+  border-color: var(--dh-accent-text);
+}
+
+.dh-client-card h2 {
+  margin: 0;
+  color: var(--dh-ink);
+  font-family: var(--dh-font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+
+.dh-client-card__meta {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--dh-ink);
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+
+.dh-clients .dh-status-badge__dot {
+  transition: background-color 150ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.dh-clients .dh-status-badge--unknown .dh-status-badge__dot {
+  background: var(--dh-border);
+}
+
+@media (max-width: 1023px) {
+  .dh-clients-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .dh-clients-title {
+    font-size: 2rem;
+  }
+
+  .dh-clients-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-clients-fade {
+    animation: none;
   }
 }

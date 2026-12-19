@@ -5,6 +5,7 @@ import { AuthProvider } from './AuthContext.jsx';
 import { useAuth } from '../hooks/useAuth';
 
 vi.mock('../lib/api', () => ({
+  AUTH_UNAUTHORIZED_EVENT: 'pulsewatch:unauthorized',
   default: {
     get: vi.fn(),
     post: vi.fn(),

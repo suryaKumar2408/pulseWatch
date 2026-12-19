@@ -30,8 +30,20 @@ const { clearBlocklist } = require('../src/lib/tokenBlocklist');
 
 function getSessionToken(response) {
   const sessionCookie = response.headers['set-cookie']
-    .find((cookie) => cookie.startsWith('pw_session='));
+    .find((cookie) => cookie.startsWith('pw_session=') && cookie.includes('; Path=/api;'));
   return sessionCookie.split(';')[0].slice('pw_session='.length);
+}
+
+function getCookieAttributes(response) {
+  return response.headers['set-cookie'].map((cookie) =>
+    cookie.split(';').slice(1).map((attribute) => attribute.trim()),
+  );
+}
+
+function expectCookieWithAttributes(response, attributes) {
+  expect(getCookieAttributes(response)).toEqual(
+    expect.arrayContaining([expect.arrayContaining(attributes)]),
+  );
 }
 
 // ── Test helpers ──────────────────────────────────────────────────────────────
@@ -73,9 +85,12 @@ describe('POST /api/v1/auth/register', () => {
 
     expect(res.status).toBe(201);
     expect(res.body.data.token).toBeUndefined();
-    expect(res.headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^pw_session=.*; Path=\/api\/v1; HttpOnly; SameSite=Strict/i)]),
-    );
+    expectCookieWithAttributes(res, ['Path=/api', 'HttpOnly', 'SameSite=Strict']);
+    expectCookieWithAttributes(res, ['Path=/api/v1', 'HttpOnly', 'SameSite=Strict']);
+    expect(getCookieAttributes(res).some((attributes) =>
+      attributes.includes('Path=/api/v1')
+      && attributes.some((attribute) => attribute.startsWith('Expires=')),
+    )).toBe(true);
     expect(res.body.data.user.email).toBe('new@example.com');
     expect(mockDb.workspace.create).toHaveBeenCalledWith({
       data: { name: 'new@example.com workspace', isPersonal: true },
@@ -183,9 +198,11 @@ describe('POST /api/v1/auth/login', () => {
 
     expect(res.status).toBe(200);
     expect(res.body.data.token).toBeUndefined();
-    expect(res.headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^pw_session=.*; Path=\/api\/v1; HttpOnly; SameSite=Strict/i)]),
-    );
+    expectCookieWithAttributes(res, ['Path=/api', 'HttpOnly', 'SameSite=Strict']);
+    expect(getCookieAttributes(res).some((attributes) =>
+      attributes.includes('Path=/api/v1')
+      && attributes.some((attribute) => attribute.startsWith('Expires=')),
+    )).toBe(true);
     expect(res.body.data.user.id).toBe(TEST_USER.id);
   });
 
@@ -196,9 +213,7 @@ describe('POST /api/v1/auth/login', () => {
       .post('/api/v1/auth/login')
       .send({ email: 'alice@example.com', password: 'password1234' });
 
-    expect(res.headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^pw_session=.*; Path=\/api\/v1; HttpOnly; SameSite=Strict/i)]),
-    );
+    expectCookieWithAttributes(res, ['Path=/api', 'HttpOnly', 'SameSite=Strict']);
     expect(res.body.data.token).toBeUndefined();
   });
 
@@ -325,7 +340,37 @@ describe('Auth middleware (requireAuth)', () => {
 
     const res = await request(app)
       .get('/api/v1/monitors')
-      .set('Cookie', `pw_session=${validToken}`);
+      .set('Cookie', `theme=dark; pw_session=${validToken}`);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('tries each session cookie until one verifies', async () => {
+    const validToken = jwt.sign({ sub: 'user-123' }, process.env.JWT_SECRET, { expiresIn: '15m' });
+
+    const res = await request(app)
+      .get('/api/v1/monitors')
+      .set('Cookie', `theme=dark; pw_session=invalid; pw_session=${validToken}`);
+
+    expect(res.status).toBe(200);
+  });
+
+  it('rejects a request when all session cookies are invalid', async () => {
+    const res = await request(app)
+      .get('/api/v1/monitors')
+      .set('Cookie', 'theme=dark; pw_session=invalid; pw_session=also-invalid');
+
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('INVALID_TOKEN');
+  });
+
+  it('keeps Bearer authorization precedence over session cookies', async () => {
+    const validToken = jwt.sign({ sub: 'user-123' }, process.env.JWT_SECRET, { expiresIn: '15m' });
+
+    const res = await request(app)
+      .get('/api/v1/monitors')
+      .set('Authorization', `Bearer ${validToken}`)
+      .set('Cookie', 'pw_session=invalid');
 
     expect(res.status).toBe(200);
   });
@@ -359,9 +404,14 @@ describe('POST /api/v1/auth/logout', () => {
       .set('Cookie', `pw_session=${token}`);
     expect(logoutRes.status).toBe(200);
     expect(logoutRes.body.message).toBe('Successfully logged out');
-    expect(logoutRes.headers['set-cookie']).toEqual(
-      expect.arrayContaining([expect.stringMatching(/^pw_session=;.*Expires=/i)]),
-    );
+    const clearedCookieAttributes = getCookieAttributes(logoutRes);
+    expect(clearedCookieAttributes).toEqual(expect.arrayContaining([
+      expect.arrayContaining(['Path=/api', 'HttpOnly', 'SameSite=Strict']),
+      expect.arrayContaining(['Path=/api/v1', 'HttpOnly', 'SameSite=Strict']),
+    ]));
+    expect(clearedCookieAttributes.every((attributes) =>
+      attributes.some((attribute) => attribute.startsWith('Expires=')),
+    )).toBe(true);
 
     // 3. Attempt to access protected route after logout -> TOKEN_REVOKED
     const postRes = await request(app)
@@ -401,6 +451,29 @@ describe('GET /api/v1/auth/me', () => {
     expect(res.body.data.user.id).toBe(TEST_USER.id);
     expect(res.body.data.user.email).toBe(TEST_USER.email);
     expect(res.body.data.user.password).toBeUndefined();
+  });
+
+  it('accepts a login session on both clients and versioned auth routes', async () => {
+    clearBlocklist();
+    mockDb.user.findUnique.mockResolvedValue(TEST_USER);
+
+    const login = await request(app)
+      .post('/api/v1/auth/login')
+      .send({ email: 'alice@example.com', password: 'password1234' });
+    const sessionCookie = login.headers['set-cookie']
+      .find((cookie) => cookie.startsWith('pw_session=') && cookie.includes('; Path=/api;'));
+    const cookiePair = sessionCookie.split(';')[0];
+
+    const clients = await request(app)
+      .get('/api/clients')
+      .set('Cookie', cookiePair);
+    const profile = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Cookie', cookiePair);
+
+    expect(login.status).toBe(200);
+    expect(clients.status).toBe(200);
+    expect(profile.status).toBe(200);
   });
 
   it('returns 404 when user does not exist in DB', async () => {
