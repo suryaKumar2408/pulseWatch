@@ -763,11 +763,11 @@ export default function MonitorDetail() {
               <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                 <defs>
                   <linearGradient id="latencyGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#6366f1" stopOpacity={0.4} />
-                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0.0} />
+                    <stop offset="5%" stopColor="#00717A" stopOpacity={0.4} />
+                    <stop offset="95%" stopColor="#00717A" stopOpacity={0.0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.05)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(3, 18, 17, 0.1)" />
                 <XAxis
                   dataKey="formattedTime"
                   stroke="var(--color-text-muted)"
@@ -784,7 +784,7 @@ export default function MonitorDetail() {
                 <Area
                   type="monotone"
                   dataKey="latency"
-                  stroke="#6366f1"
+                  stroke="#00717A"
                   strokeWidth={2}
                   fillOpacity={1}
                   fill="url(#latencyGradient)"
@@ -927,8 +927,8 @@ export default function MonitorDetail() {
                             style={{
                               color: check.success ? 'var(--color-up)' : 'var(--color-down)',
                               borderColor: check.success
-                                ? 'rgba(16, 185, 129, 0.3)'
-                                : 'rgba(239, 68, 68, 0.3)',
+                                ? 'rgba(15, 166, 122, 0.3)'
+                                : 'rgba(228, 87, 46, 0.3)',
                             }}
                           >
                             HTTP {check.statusCode}
@@ -950,7 +950,7 @@ export default function MonitorDetail() {
                                 check.responseTimeMs < 300
                                   ? 'var(--color-up)'
                                   : check.responseTimeMs < 1000
-                                  ? '#f59e0b'
+                                  ? '#D99A1F'
                                   : 'var(--color-down)',
                             }}
                           >

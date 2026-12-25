@@ -13,6 +13,15 @@ vi.mock('../lib/api', () => ({
   },
 }));
 
+vi.mock('../hooks/useAuth', () => ({
+  useAuth: () => ({
+    user: { id: 'user-1', email: 'owner@example.com' },
+    isAuthenticated: true,
+    isLoading: false,
+    loading: false,
+  }),
+}));
+
 const uptime = Array.from({ length: 90 }, (_value, index) => ({
   date: new Date(Date.UTC(2026, 8, 15 + index)).toISOString().slice(0, 10),
   uptimePercentage: index === 89 ? 75 : 100,
@@ -318,7 +327,7 @@ describe('client status page settings', () => {
         {
           slug: 'acme-status',
           title: 'Acme status',
-          accentColor: '#6366f1',
+          accentColor: '#00717A',
           supportEmail: null,
           published: false,
         },

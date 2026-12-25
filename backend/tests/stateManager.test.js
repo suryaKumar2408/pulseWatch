@@ -425,7 +425,7 @@ describe('Monitor Health State Management', () => {
       lastResponseTimeMs: 40,
     };
 
-    it('processes a successful check in a serializable transaction', async () => {
+    it('processes a successful check in a ReadCommitted transaction with a monitor row lock', async () => {
       mockDb.monitor.findUnique.mockResolvedValue(BASE_MONITOR);
       mockDb.checkResult.create.mockImplementation(({ data }) => Promise.resolve({ id: 'chk-1', ...data }));
       mockDb.monitor.update.mockImplementation(({ data }) => Promise.resolve({ ...BASE_MONITOR, ...data }));
@@ -441,8 +441,9 @@ describe('Monitor Health State Management', () => {
 
       expect(mockDb.$transaction).toHaveBeenCalledWith(
         expect.any(Function),
-        { isolationLevel: 'Serializable' },
+        expect.objectContaining({ isolationLevel: 'ReadCommitted' }),
       );
+      expect(mockDb.$queryRaw).toHaveBeenCalledTimes(1);
 
       // Verifies CheckResult was created
       expect(mockDb.checkResult.create).toHaveBeenCalledWith({
@@ -748,6 +749,79 @@ describe('Monitor Health State Management', () => {
       await expect(
         processCheckResult('non-existent', { success: true }, { db: mockDb })
       ).rejects.toThrow('Monitor not found');
+    });
+
+    it('serializes concurrent checks for the same monitor without P2034 conflicts or lost updates', async () => {
+      let persistedMonitor = {
+        ...BASE_MONITOR,
+        status: MonitorStatus.UP,
+        consecutiveFailures: 0,
+        consecutiveSuccesses: 0,
+        lastCheckedAt: new Date('2026-03-01T12:00:00Z'),
+      };
+      const incidents = [];
+      let lockQueue = Promise.resolve();
+
+      const concurrentDb = createMockDb();
+      concurrentDb.$transaction.mockImplementation(async (callback, options) => {
+        expect(options.isolationLevel).toBe('ReadCommitted');
+        let releaseRowLock;
+        const waitForLock = lockQueue;
+        lockQueue = new Promise((resolve) => { releaseRowLock = resolve; });
+
+        const tx = createMockDb();
+        tx.$queryRaw.mockImplementation(async () => {
+          await waitForLock;
+          return [{ id: persistedMonitor.id }];
+        });
+        tx.monitor.findUnique.mockImplementation(async () => ({ ...persistedMonitor }));
+        tx.monitor.update.mockImplementation(async ({ data }) => {
+          // Small async yield simulates real DB write latency while holding row lock.
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          persistedMonitor = { ...persistedMonitor, ...data };
+          return { ...persistedMonitor };
+        });
+        tx.incident.findFirst.mockImplementation(async ({ where }) => (
+          incidents.find((inc) => inc.monitorId === where.monitorId && inc.status === where.status) || null
+        ));
+        tx.incident.create.mockImplementation(async ({ data }) => {
+          const created = { id: `inc-${incidents.length + 1}`, ...data };
+          incidents.push(created);
+          return created;
+        });
+
+        try {
+          return await callback(tx);
+        } finally {
+          releaseRowLock();
+        }
+      });
+
+      const outcomes = await Promise.all([
+        processCheckResult('monitor-123', {
+          success: false,
+          statusCode: 503,
+          errorMessage: 'Failure 1',
+          checkedAt: new Date('2026-03-01T12:01:00Z'),
+        }, { db: concurrentDb }),
+        processCheckResult('monitor-123', {
+          success: false,
+          statusCode: 503,
+          errorMessage: 'Failure 2',
+          checkedAt: new Date('2026-03-01T12:02:00Z'),
+        }, { db: concurrentDb }),
+        processCheckResult('monitor-123', {
+          success: false,
+          statusCode: 503,
+          errorMessage: 'Failure 3',
+          checkedAt: new Date('2026-03-01T12:03:00Z'),
+        }, { db: concurrentDb }),
+      ]);
+
+      expect(persistedMonitor.status).toBe(MonitorStatus.DOWN);
+      expect(persistedMonitor.consecutiveFailures).toBe(3);
+      expect(incidents).toHaveLength(1);
+      expect(outcomes.filter((o) => o.hasTransition && o.transition.to === MonitorStatus.DOWN)).toHaveLength(1);
     });
   });
 });

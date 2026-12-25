@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom';
 import { BRAND } from '../config/brand.js';
+import '../styles/dh-fonts.css';
 import './StatusPage.css';
+import '../styles/dh-bridge.css';
 
 const HISTORY_DAYS = 90;
 

@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { Menu } from 'lucide-react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
+import RouteErrorBoundary from './RouteErrorBoundary';
 import Sidebar from './Sidebar';
 import ToastContainer from './ui/ToastContainer';
 import { Wordmark } from './dh/primitives.jsx';
 import '../styles/dh-theme.css';
 import '../styles/dh-fonts.css';
 import './dh/appShell.css';
+import '../styles/dh-bridge.css';
 
 export default function Layout({ children }) {
+  const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const closeSidebar = () => setSidebarOpen(false);
 
@@ -43,7 +46,7 @@ export default function Layout({ children }) {
         </header>
 
         <main id="main-content" className="dh-app-main">
-          <div className="dh-app-content">{children || <Outlet />}</div>
+          <div className="dh-app-content"><RouteErrorBoundary key={location.pathname}>{children || <Outlet />}</RouteErrorBoundary></div>
         </main>
       </div>
     </div>

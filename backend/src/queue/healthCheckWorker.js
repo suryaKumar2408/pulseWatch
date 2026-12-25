@@ -12,9 +12,10 @@
  *    are infrastructure errors: they throw and trigger BullMQ's automatic retry mechanism with backoff.
  */
 
+const crypto = require('crypto');
 const { Queue, Worker } = require('bullmq');
 const { QUEUE_NAME, DEFAULT_JOB_OPTIONS } = require('./healthCheckQueue');
-const { getRedisConnectionOptions } = require('../lib/redis');
+const { getRedis, getRedisConnectionOptions } = require('../lib/redis');
 const { getDb } = require('../lib/db');
 const { checkMonitor } = require('../lib/checker');
 const { processCheckResult } = require('../lib/stateManager');
@@ -26,6 +27,56 @@ const { getVault, SecretString } = require('../lib/secretVault');
 
 const DEFAULT_CONCURRENCY = 10;
 const DEAD_LETTER_QUEUE_NAME = 'health-checks-dead-letter';
+const MONITOR_LOCK_PREFIX = 'lock:monitor-check:';
+const RELEASE_MONITOR_LOCK_LUA = [
+  "if redis.call('GET', KEYS[1]) == ARGV[1] then",
+  "  return redis.call('DEL', KEYS[1])",
+  'end',
+  'return 0',
+].join('\n');
+
+async function acquireMonitorCheckLock(monitorId, ttlMs, dependencies = {}) {
+  if (dependencies.useRedisLock === false) return { acquired: true, release: async () => {} };
+  const getClient = dependencies.getRedisClient ?? (
+    dependencies.db || dependencies.checkMonitor || dependencies.processCheckResult
+      ? null
+      : getRedis
+  );
+  if (!getClient) return { acquired: true, release: async () => {} };
+
+  let redis;
+  try {
+    redis = getClient();
+  } catch {
+    return { acquired: true, release: async () => {} };
+  }
+  if (!redis || typeof redis.set !== 'function') {
+    return { acquired: true, release: async () => {} };
+  }
+
+  const lockKey = `${MONITOR_LOCK_PREFIX}${monitorId}`;
+  const lockToken = crypto.randomUUID();
+  try {
+    const result = await redis.set(lockKey, lockToken, 'PX', ttlMs, 'NX');
+    if (result !== 'OK') return { acquired: false, release: async () => {} };
+  } catch (err) {
+    logger.warn({ monitorId, errorCode: err?.code || err?.name }, 'Monitor check lock unavailable; proceeding with DB row lock');
+    return { acquired: true, release: async () => {} };
+  }
+
+  return {
+    acquired: true,
+    release: async () => {
+      try {
+        if (typeof redis.eval === 'function') {
+          await redis.eval(RELEASE_MONITOR_LOCK_LUA, 1, lockKey, lockToken);
+        }
+      } catch {
+        // Lock expires automatically via TTL.
+      }
+    },
+  };
+}
 
 /**
  * Core job processing logic.
@@ -46,6 +97,14 @@ async function processMonitorCheckJob(job, dependencies = {}) {
   const checkFn      = dependencies.checkMonitor ?? checkMonitor;
   const stateFn      = dependencies.processCheckResult ?? processCheckResult;
 
+  // Prevent the same monitor from being checked twice at once across bucket boundaries or workers.
+  const lock = await acquireMonitorCheckLock(monitorId, 60_000, dependencies);
+  if (!lock.acquired) {
+    logger.debug({ monitorId, jobId: job.id }, 'Health check skipped: check already in progress');
+    return { skipped: true, reason: 'MONITOR_CHECK_IN_PROGRESS', monitorId };
+  }
+
+  try {
   // 1. Fetch fresh monitor configuration
   const monitor = await db.monitor.findUnique({
     where: { id: monitorId },
@@ -210,6 +269,9 @@ async function processMonitorCheckJob(job, dependencies = {}) {
     certificate:    certificateOutcome,
     ignoredAsStale: stateOutcome.ignoredAsStale ?? false,
   };
+  } finally {
+    await lock.release();
+  }
 }
 
 /**

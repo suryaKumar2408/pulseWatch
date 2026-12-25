@@ -19,13 +19,21 @@ const emailChannel = {
   recipient: 'ops@example.com',
 };
 
-function mockInitialData(channels = [emailChannel], notifications = []) {
+function mockInitialData(channels = [emailChannel], notifications = [], telegramStatus = {
+  configured: true,
+  connected: false,
+  botUsername: 'DownhintBot',
+  channel: null,
+}) {
   api.get.mockImplementation((path) => {
     if (path === '/api/v1/notifications/channels') {
       return Promise.resolve({ data: { data: channels } });
     }
     if (path === '/api/v1/notifications?limit=100') {
       return Promise.resolve({ data: { data: notifications } });
+    }
+    if (path === '/api/v1/notifications/telegram/status') {
+      return Promise.resolve({ data: { data: telegramStatus } });
     }
     return Promise.reject(new Error(`Unexpected API request: ${path}`));
   });
@@ -39,133 +47,67 @@ describe('NotificationChannels', () => {
 
   afterEach(cleanup);
 
-  it('creates an email alert channel', async () => {
-    api.post.mockResolvedValue({
-      data: { data: { ...emailChannel, id: 'channel-new' } },
-    });
+  it('marks Email, Slack, and Webhook as Coming soon and disables creating them', async () => {
     mockInitialData([]);
-
     render(<NotificationChannels />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add channel' }));
-    fireEvent.change(screen.getByLabelText('Channel name'), { target: { value: 'Operations' } });
-    fireEvent.change(screen.getByLabelText('Email recipient'), {
-      target: { value: 'ops@example.com' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Create channel' }));
 
-    await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/api/v1/notifications/channels', {
-        channel: 'EMAIL',
-        name: 'Operations',
-        recipient: 'ops@example.com',
-      });
-    });
-    expect(await screen.findByText('Operations')).toBeInTheDocument();
-    expect(await screen.findByRole('status')).toHaveTextContent('Channel created.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add channel' }));
+    const select = screen.getByLabelText('Channel type');
+    expect(select).toHaveValue('TELEGRAM');
+    expect(screen.getByRole('option', { name: 'Email (Coming soon)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Slack (Coming soon)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Webhook (Coming soon)' })).toBeDisabled();
+    expect(screen.getByRole('option', { name: 'Telegram' })).not.toBeDisabled();
   });
 
-  it('stores a Slack webhook URL as a vault secret before creating the channel', async () => {
-    api.post.mockImplementation((path, payload) => {
-      if (path === '/api/secrets') {
-        return Promise.resolve({ data: { data: { id: 'secret-slack-target' } } });
-      }
-      if (path === '/api/v1/notifications/channels') {
-        return Promise.resolve({
+  it('connects, sends a test alert, and disconnects Telegram', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    try {
+      mockInitialData([]);
+      api.post.mockResolvedValueOnce({
+        data: {
           data: {
-            data: {
-              id: 'channel-slack',
-              name: payload.name,
-              channel: payload.channel,
-              recipient: '[REDACTED]',
-              targetSecretId: payload.targetSecretId,
-            },
+            code: 'abc123',
+            url: 'https://t.me/DownhintBot?start=abc123',
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
           },
-        });
-      }
-      return Promise.reject(new Error(`Unexpected API request: ${path}`));
-    });
-    mockInitialData([]);
-
-    render(<NotificationChannels />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add channel' }));
-    fireEvent.change(screen.getByLabelText('Channel type'), { target: { value: 'SLACK' } });
-    fireEvent.change(screen.getByLabelText('Channel name'), { target: { value: 'Slack alerts' } });
-    fireEvent.change(screen.getByLabelText('Slack webhook URL'), {
-      target: { value: 'https://hooks.slack.com/services/T000/B000/secret' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Create channel' }));
-
-    await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/api/secrets', {
-        name: 'Slack alerts webhook URL',
-        kind: 'SLACK_WEBHOOK_URL',
-        value: 'https://hooks.slack.com/services/T000/B000/secret',
+        },
       });
-      expect(api.post).toHaveBeenCalledWith('/api/v1/notifications/channels', {
-        channel: 'SLACK',
-        name: 'Slack alerts',
-        targetSecretId: 'secret-slack-target',
-      });
-    });
-    expect(await screen.findByText('Slack alerts')).toBeInTheDocument();
-    expect(screen.queryByText('https://hooks.slack.com/services/T000/B000/secret')).not.toBeInTheDocument();
-  });
+      render(<NotificationChannels />);
 
-  it('stores both webhook destination and signing secret before creating a signed webhook', async () => {
-    let secretIndex = 0;
-    api.post.mockImplementation((path, payload) => {
-      if (path === '/api/secrets') {
-        secretIndex += 1;
-        return Promise.resolve({ data: { data: { id: `secret-${secretIndex}` } } });
-      }
-      if (path === '/api/v1/notifications/channels') {
-        return Promise.resolve({
-          data: {
-            data: {
-              id: 'channel-webhook',
-              name: payload.name,
-              channel: payload.channel,
-              recipient: '[REDACTED]',
-              targetSecretId: payload.targetSecretId,
-              signingSecretId: payload.signingSecretId,
-            },
-          },
-        });
-      }
-      return Promise.reject(new Error(`Unexpected API request: ${path}`));
-    });
-    mockInitialData([]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Telegram' }));
+      await waitFor(() => {
+        expect(api.post).toHaveBeenCalledWith('/api/v1/notifications/telegram/connect');
+        expect(openSpy).toHaveBeenCalledWith(
+          'https://t.me/DownhintBot?start=abc123',
+          '_blank',
+          'noopener,noreferrer',
+        );
+      });
+      cleanup();
 
-    render(<NotificationChannels />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Add channel' }));
-    fireEvent.change(screen.getByLabelText('Channel type'), { target: { value: 'WEBHOOK' } });
-    fireEvent.change(screen.getByLabelText('Channel name'), { target: { value: 'Incident hook' } });
-    fireEvent.change(screen.getByLabelText('Webhook URL'), {
-      target: { value: 'https://alerts.example.test/events' },
-    });
-    fireEvent.change(screen.getByLabelText('Signing secret'), {
-      target: { value: 'signing-secret-value' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Create channel' }));
+      mockInitialData([], [], {
+        configured: true,
+        connected: true,
+        botUsername: 'DownhintBot',
+        channel: { id: 'tg-1', name: 'Telegram', channel: 'TELEGRAM', recipient: '123456' },
+      });
+      api.post.mockResolvedValueOnce({ data: { data: { delivered: true } } });
+      api.delete.mockResolvedValueOnce({ status: 204 });
 
-    await waitFor(() => {
-      expect(api.post).toHaveBeenCalledWith('/api/secrets', {
-        name: 'Incident hook webhook URL',
-        kind: 'NOTIFICATION_WEBHOOK_URL',
-        value: 'https://alerts.example.test/events',
+      render(<NotificationChannels />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Send test alert' }));
+      expect(await screen.findByRole('status')).toHaveTextContent('Test alert sent to Telegram.');
+      expect(api.post).toHaveBeenCalledWith('/api/v1/notifications/telegram/test');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }));
+      await waitFor(() => {
+        expect(api.delete).toHaveBeenCalledWith('/api/v1/notifications/telegram');
       });
-      expect(api.post).toHaveBeenCalledWith('/api/secrets', {
-        name: 'Incident hook signing secret',
-        kind: 'SIGNING_SECRET',
-        value: 'signing-secret-value',
-      });
-      expect(api.post).toHaveBeenCalledWith('/api/v1/notifications/channels', {
-        channel: 'WEBHOOK',
-        name: 'Incident hook',
-        targetSecretId: 'secret-1',
-        signingSecretId: 'secret-2',
-      });
-    });
+      expect(await screen.findByRole('button', { name: 'Connect Telegram' })).toBeInTheDocument();
+    } finally {
+      openSpy.mockRestore();
+    }
   });
 
   it('updates and deletes an existing channel', async () => {

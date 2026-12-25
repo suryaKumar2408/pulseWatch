@@ -50,6 +50,34 @@ function safeAlertText(value, maxBytes = 500) {
   return redactResponseSnippet(String(value ?? ''), maxBytes) || '';
 }
 
+function sanitizeAlertUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const parsed = new URL(rawUrl);
+    parsed.username = '';
+    parsed.password = '';
+    return parsed.toString();
+  } catch {
+    return safeAlertText(rawUrl, 300);
+  }
+}
+
+function formatIstTimestamp(dateInput) {
+  const date = dateInput instanceof Date ? dateInput : new Date(dateInput || Date.now());
+  if (Number.isNaN(date.getTime())) return 'unknown time';
+  const formatted = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: true,
+  }).format(date);
+  return `${formatted} IST`;
+}
+
 /**
  * Formats subject and body for a state change alert.
  */
@@ -63,7 +91,9 @@ function formatNotificationContent({
   certificateInfo,
 }) {
   const monitorName = safeAlertText(monitor.name || 'Unnamed Monitor', 100);
-  const timestamp   = (transition.timestamp instanceof Date ? transition.timestamp : new Date()).toISOString();
+  const monitorUrl = sanitizeAlertUrl(monitor.url);
+  const urlLine = monitorUrl ? `\nURL: ${monitorUrl}` : '';
+  const timestamp = formatIstTimestamp(transition?.timestamp instanceof Date ? transition.timestamp : new Date());
 
   if (event === NotificationEvents.MONITOR_CERTIFICATE) {
     const alertText = certificateAlert.invalid
@@ -74,7 +104,7 @@ function formatNotificationContent({
       : '';
     return {
       subject: `[Certificate Alert] ${monitorName} ${alertText}`,
-      body: `Monitor "${monitorName}" ${alertText}.\nValid until: ${certificateInfo?.validTo || 'unknown'}${detail}\nDetected at: ${timestamp}`,
+      body: `Monitor "${monitorName}" ${alertText}.${urlLine}\nValid until: ${certificateInfo?.validTo || 'unknown'}${detail}\nTime: ${timestamp}`,
     };
   }
 
@@ -85,16 +115,19 @@ function formatNotificationContent({
 
     return {
       subject: `[Outage Alert] ${monitorName} is DOWN`,
-      body: `Monitor "${monitorName}" is DOWN.\nReason: ${reason} (${code})\nHint: ${guidance.summary}\nLikely cause: ${guidance.likelyCause}\nFirst steps: ${guidance.firstSteps}\nOutage started at: ${timestamp}`,
+      body: `Monitor "${monitorName}" is DOWN.${urlLine}\nReason: ${reason} (${code})\nHint: ${guidance.summary}\nLikely cause: ${guidance.likelyCause}\nFirst steps: ${guidance.firstSteps}\nTime: ${timestamp}`,
     };
   }
 
   if (event === NotificationEvents.MONITOR_RECOVERED) {
     const duration = incident?.durationSeconds != null ? `${incident.durationSeconds}s` : 'unknown duration';
+    const priorError = incident?.cause
+      ? `\nPrevious error: ${safeAlertText(incident.cause, 200)}`
+      : '';
 
     return {
       subject: `[Recovery] ${monitorName} is UP`,
-      body: `Monitor "${monitorName}" has recovered.\nOutage duration: ${duration}\nRecovered at: ${timestamp}`,
+      body: `Monitor "${monitorName}" has recovered.${urlLine}\nOutage duration: ${duration}${priorError}\nTime: ${timestamp}`,
     };
   }
 
@@ -103,13 +136,13 @@ function formatNotificationContent({
     const guidance = explainFailure(checkResult);
     return {
       subject: `[Performance Alert] ${monitorName} is DEGRADED`,
-      body: `Monitor "${monitorName}" is DEGRADED.\nReason: ${reason}\nHint: ${guidance.summary}\nLikely cause: ${guidance.likelyCause}\nFirst steps: ${guidance.firstSteps}\nDetected at: ${timestamp}`,
+      body: `Monitor "${monitorName}" is DEGRADED.${urlLine}\nReason: ${reason}\nHint: ${guidance.summary}\nLikely cause: ${guidance.likelyCause}\nFirst steps: ${guidance.firstSteps}\nTime: ${timestamp}`,
     };
   }
 
   return {
     subject: `[Alert] ${monitorName} status changed`,
-    body: `Monitor "${monitorName}" status changed at ${timestamp}`,
+    body: `Monitor "${monitorName}" status changed.${urlLine}\nTime: ${timestamp}`,
   };
 }
 
@@ -212,6 +245,23 @@ async function dispatchStateChangeNotification(params = {}) {
       continue;
     }
 
+    if (incident?.id && event !== NotificationEvents.MONITOR_CERTIFICATE) {
+      const priorForIncident = await db.notification.findFirst({
+        where: {
+          monitorId: monitor.id,
+          incidentId: incident.id,
+          event,
+          channel,
+          channelEndpointId: channelConfig.id,
+        },
+        select: { id: true },
+      });
+      if (priorForIncident) {
+        outcomes.push({ delivered: false, deduplicated: true, notification: priorForIncident });
+        continue;
+      }
+    }
+
     const safeRecipient = channel;
     let notificationRecord;
     try {
@@ -298,11 +348,24 @@ async function dispatchStateChangeNotification(params = {}) {
         'Notification successfully delivered');
       outcomes.push({ notification: updated, delivered: true });
     } catch (deliveryErr) {
-      const safeError = channel === 'EMAIL'
-        ? String(redactResponseSnippet(deliveryErr.message || 'Delivery error', 500))
+      const safeError = channel === 'EMAIL' || channel === 'TELEGRAM'
+        ? String(
+          redactResponseSnippet(
+            (deliveryErr?.message || 'Delivery error')
+              .replace(/\bbot\d+:[A-Za-z0-9_-]+/gi, 'bot[REDACTED]'),
+            500,
+          ),
+        )
         : 'Notification delivery failed';
-      logger.error({ notificationId: notificationRecord.id, monitorId: monitor.id, channel, err: 'Notification delivery failed' },
-        'Notification delivery failed — recorded for recovery');
+      logger.error(
+        {
+          notificationId: notificationRecord.id,
+          monitorId: monitor.id,
+          channel,
+          err: channel === 'TELEGRAM' ? safeError : 'Notification delivery failed',
+        },
+        'Notification delivery failed — recorded for recovery',
+      );
       let updatedFailed;
       try {
         updatedFailed = await db.notification.update({
@@ -447,6 +510,7 @@ async function retryNotification(notificationId, options = {}) {
 
 module.exports = {
   NotificationEvents,
+  formatIstTimestamp,
   formatNotificationContent,
   dispatchStateChangeNotification,
   dispatchCertificateNotification,

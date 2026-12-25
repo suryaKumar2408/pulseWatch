@@ -29,7 +29,7 @@ describe('app shell navigation', () => {
     vi.clearAllMocks();
   });
 
-  it('shows the pre-change navigation items, labels, and routes in order', () => {
+  it('shows the navigation items, labels, and routes in order', () => {
     renderLayout('/clients');
 
     const navigation = screen.getByRole('navigation', { name: 'Main navigation' });
@@ -40,6 +40,7 @@ describe('app shell navigation', () => {
 
     expect(links).toEqual([
       { label: 'Clients', href: '/clients' },
+      { label: 'Monitors', href: '/monitors' },
       { label: 'Alerts', href: '/incidents' },
       { label: 'Settings', href: '/settings' },
     ]);

@@ -178,6 +178,7 @@ describe('safeFetch URL policy', () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expect(request.mock.calls[0][1].rejectUnauthorized).toBe(false);
+    expect(request.mock.calls[0][1].agent).toBe(false);
     expect(result).toEqual(expect.objectContaining({
       status: 302,
       certificate,

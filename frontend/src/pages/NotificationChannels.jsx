@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import api from '../lib/api';
 import './NotificationChannels.css';
 
@@ -9,7 +10,53 @@ const CHANNEL_LABELS = {
   WEBHOOK: 'Webhook',
 };
 
+const COMING_SOON_CHANNELS = new Set(['EMAIL', 'SLACK', 'WEBHOOK']);
+
 const CHANNEL_OPTIONS = Object.entries(CHANNEL_LABELS);
+
+const WEBHOOK_SAMPLE_PAYLOAD = `{
+  "event": "MONITOR_DOWN | MONITOR_RECOVERED",
+  "monitor": {
+    "id": "cm...abc123",
+    "name": "Production API Gateway",
+    "url": "https://api.example.com/health",
+    "status": "DOWN"
+  },
+  "incident": {
+    "id": "cm...inc456",
+    "cause": "HTTP 502 Bad Gateway",
+    "errorCode": "ERR_BAD_RESPONSE",
+    "statusCode": 502,
+    "startedAt": "2026-09-22T00:00:00.000Z",
+    "durationSeconds": 180
+  },
+  "timestamp": "2026-09-22T00:03:00.000Z"
+}`;
+
+function WebhookPayloadSample() {
+  const [copied, setCopied] = useState(false);
+
+  const copyPayload = async () => {
+    try {
+      await navigator.clipboard.writeText(WEBHOOK_SAMPLE_PAYLOAD);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2500);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <details className="notification-payload">
+      <summary>View sample webhook payload</summary>
+      <pre>{WEBHOOK_SAMPLE_PAYLOAD}</pre>
+      <button type="button" className="btn btn-secondary" onClick={copyPayload}>
+        {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+        {copied ? 'Copied' : 'Copy sample'}
+      </button>
+    </details>
+  );
+}
 
 function getErrorMessage(error, fallback) {
   return error.response?.data?.error?.message || error.message || fallback;
@@ -31,9 +78,17 @@ function channelPayload(channel) {
   };
 }
 
-export default function NotificationChannels() {
+export default function NotificationChannels({ variant = 'plain', between = null }) {
   const [channels, setChannels] = useState([]);
   const [notifications, setNotifications] = useState([]);
+  const [telegramStatus, setTelegramStatus] = useState({
+    configured: false,
+    connected: false,
+    botUsername: null,
+    channel: null,
+  });
+  const [telegramLink, setTelegramLink] = useState(null);
+  const [telegramBusy, setTelegramBusy] = useState('');
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -47,11 +102,15 @@ export default function NotificationChannels() {
     Promise.all([
       api.get('/api/v1/notifications/channels'),
       api.get('/api/v1/notifications?limit=100'),
+      api.get('/api/v1/notifications/telegram/status').catch(() => null),
     ])
-      .then(([channelResponse, notificationResponse]) => {
+      .then(([channelResponse, notificationResponse, telegramResponse]) => {
         if (!active) return;
         setChannels(channelResponse.data.data || []);
         setNotifications(notificationResponse.data.data || []);
+        if (telegramResponse?.data?.data) {
+          setTelegramStatus(telegramResponse.data.data);
+        }
       })
       .catch((requestError) => {
         if (active) setError(getErrorMessage(requestError, 'Could not load alert channels.'));
@@ -64,11 +123,93 @@ export default function NotificationChannels() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!telegramLink || telegramStatus.connected) return undefined;
+    let active = true;
+    const interval = setInterval(async () => {
+      if (telegramLink.expiresAt && new Date(telegramLink.expiresAt).getTime() <= Date.now()) {
+        if (active) setTelegramLink(null);
+        return;
+      }
+      try {
+        const [tgRes, chRes] = await Promise.all([
+          api.get('/api/v1/notifications/telegram/status'),
+          api.get('/api/v1/notifications/channels'),
+        ]);
+        if (!active) return;
+        const nextStatus = tgRes?.data?.data;
+        if (nextStatus?.connected) {
+          setTelegramStatus(nextStatus);
+          setChannels(chRes?.data?.data || []);
+          setTelegramLink(null);
+          setMessage('Telegram connected.');
+        }
+      } catch {
+        // Keep polling until connected or link expires.
+      }
+    }, 3000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
+  }, [telegramLink, telegramStatus.connected]);
+
+  const connectTelegram = async () => {
+    setTelegramBusy('connect');
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await api.post('/api/v1/notifications/telegram/connect');
+      const link = data?.data;
+      setTelegramLink(link);
+      if (link?.url) {
+        window.open(link.url, '_blank', 'noopener,noreferrer');
+      }
+      setMessage('Telegram link created. Open Telegram and tap Start to finish connecting (expires in 10 minutes).');
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Could not start Telegram connection.'));
+    } finally {
+      setTelegramBusy('');
+    }
+  };
+
+  const sendTelegramTest = async () => {
+    setTelegramBusy('test');
+    setError('');
+    setMessage('');
+    try {
+      const { data } = await api.post('/api/v1/notifications/telegram/test');
+      if (!data?.data?.delivered) throw new Error('Telegram did not confirm delivery.');
+      setMessage('Test alert sent to Telegram.');
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Could not send Telegram test alert.'));
+    } finally {
+      setTelegramBusy('');
+    }
+  };
+
+  const disconnectTelegram = async () => {
+    setTelegramBusy('disconnect');
+    setError('');
+    setMessage('');
+    try {
+      await api.delete('/api/v1/notifications/telegram');
+      setTelegramStatus((current) => ({ ...current, connected: false, channel: null }));
+      setTelegramLink(null);
+      setChannels((current) => current.filter((item) => item.channel !== 'TELEGRAM'));
+      setMessage('Telegram disconnected.');
+    } catch (requestError) {
+      setError(getErrorMessage(requestError, 'Could not disconnect Telegram.'));
+    } finally {
+      setTelegramBusy('');
+    }
+  };
+
   const startCreate = () => {
     setError('');
     setMessage('');
     setForm({
-      channel: 'EMAIL',
+      channel: 'TELEGRAM',
       name: '',
       recipient: '',
       targetUrl: '',
@@ -180,20 +321,73 @@ export default function NotificationChannels() {
     }
   };
 
-  if (loading) return <p className="notification-loading" role="status">Loading alert channels…</p>;
-
-  return (
-    <div className="notification-manager">
-      <div className="notification-manager-heading">
-        <div>
-          <h3>Alert channels</h3>
-          <p>Configure where monitor alerts are delivered. Secrets are stored encrypted.</p>
-        </div>
-        <button type="button" className="btn btn-primary" onClick={startCreate}>Add channel</button>
+  const telegramSection = (
+    <div className="notification-telegram-card" aria-labelledby="telegram-connect-title">
+      <div className="notification-channel-info">
+        <strong id="telegram-connect-title">Telegram</strong>
+        {telegramStatus.connected ? (
+          <span>Connected{telegramStatus.channel?.recipient ? ` (chat ID: ${telegramStatus.channel.recipient})` : ''}</span>
+        ) : telegramLink?.url ? (
+          <span>
+            Waiting for confirmation in Telegram.{' '}
+            <a href={telegramLink.url} target="_blank" rel="noopener noreferrer">Open bot link</a>
+          </span>
+        ) : (
+          <span>Receive one alert when an incident opens and one when it recovers.</span>
+        )}
       </div>
+      <div className="notification-channel-actions">
+        {telegramStatus.connected ? (
+          <>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={telegramBusy !== ''}
+              onClick={sendTelegramTest}
+            >
+              {telegramBusy === 'test' ? 'Sending…' : 'Send test alert'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={telegramBusy !== ''}
+              onClick={disconnectTelegram}
+            >
+              {telegramBusy === 'disconnect' ? 'Disconnecting…' : 'Disconnect'}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={telegramBusy !== ''}
+            onClick={connectTelegram}
+          >
+            {telegramBusy === 'connect' ? 'Connecting…' : 'Connect Telegram'}
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
+  const channelContent = (
+    <>
       {error && <p className="notification-feedback is-error" role="alert">{error}</p>}
       {message && <p className="notification-feedback is-success" role="status">{message}</p>}
+
+      {telegramSection}
+
+      <div className="notification-coming-soon" aria-label="Coming soon alert channels">
+        <p className="notification-coming-soon__heading">Coming soon</p>
+        <ul className="notification-coming-soon__list">
+          {['Email', 'Slack', 'Webhook'].map((label) => (
+            <li key={label}>
+              <span>{label} alerts</span>
+              <span className="notification-coming-soon__status">Coming soon</span>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {form && (
         <form className="notification-form" onSubmit={saveChannel}>
@@ -205,9 +399,14 @@ export default function NotificationChannels() {
               disabled={Boolean(form.editing)}
               onChange={(event) => updateForm('channel', event.target.value)}
             >
-              {CHANNEL_OPTIONS.map(([value, label]) => (
-                <option key={value} value={value}>{label}</option>
-              ))}
+              {CHANNEL_OPTIONS.map(([value, label]) => {
+                const comingSoon = COMING_SOON_CHANNELS.has(value);
+                return (
+                  <option key={value} value={value} disabled={comingSoon && !form.editing}>
+                    {comingSoon ? `${label} (Coming soon)` : label}
+                  </option>
+                );
+              })}
             </select>
           </label>
           <label>
@@ -261,6 +460,7 @@ export default function NotificationChannels() {
                   />
                 </label>
               )}
+              {form.channel === 'WEBHOOK' && <WebhookPayloadSample />}
             </>
           )}
 
@@ -316,15 +516,10 @@ export default function NotificationChannels() {
       ) : (
         <p className="notification-empty">No alert channels yet. Add one to start receiving alerts.</p>
       )}
+    </>
+  );
 
-      <section className="notification-delivery-log" aria-labelledby="notification-log-title">
-        <div className="notification-manager-heading">
-          <div>
-            <h3 id="notification-log-title">Delivery log</h3>
-            <p>Recent notification attempts and any delivery errors.</p>
-          </div>
-        </div>
-        {notifications.length ? (
+  const logContent = notifications.length ? (
           <ul className="notification-log-list">
             {notifications.map((notification) => (
               <li key={notification.id}>
@@ -346,7 +541,65 @@ export default function NotificationChannels() {
           </ul>
         ) : (
           <p className="notification-empty">No alert deliveries yet.</p>
-        )}
+  );
+
+  if (variant === 'cards') {
+    return (
+      <>
+        <section className="settings-section-card" aria-labelledby="alert-channels-title">
+          <div className="settings-section-header">
+            <h2 id="alert-channels-title" className="settings-card-title">Alert channels</h2>
+            <button type="button" className="btn btn-primary" onClick={startCreate} disabled={loading}>
+              Add channel
+            </button>
+          </div>
+          <div className="settings-section-body notification-manager">
+            <p className="notification-intro">
+              Choose where alerts are sent when a monitor goes down or recovers. Secrets are stored encrypted.
+            </p>
+            {loading
+              ? <p className="notification-loading" role="status">Loading alert channels…</p>
+              : channelContent}
+          </div>
+        </section>
+
+        {between}
+
+        <section className="settings-section-card" aria-labelledby="notification-log-title">
+          <div className="settings-section-header">
+            <h2 id="notification-log-title" className="settings-card-title">Delivery log</h2>
+          </div>
+          <div className="settings-section-body notification-delivery-log">
+            <p className="notification-intro">Recent alert delivery attempts and any errors.</p>
+            {loading ? <p className="notification-empty">Loading delivery log…</p> : logContent}
+          </div>
+        </section>
+      </>
+    );
+  }
+
+  if (loading) return <p className="notification-loading" role="status">Loading alert channels…</p>;
+
+  return (
+    <div className="notification-manager">
+      <div className="notification-manager-heading">
+        <div>
+          <h3>Alert channels</h3>
+          <p>Configure where monitor alerts are delivered. Secrets are stored encrypted.</p>
+        </div>
+        <button type="button" className="btn btn-primary" onClick={startCreate}>Add channel</button>
+      </div>
+
+      {channelContent}
+
+      <section className="notification-delivery-log" aria-labelledby="notification-log-title">
+        <div className="notification-manager-heading">
+          <div>
+            <h3 id="notification-log-title">Delivery log</h3>
+            <p>Recent notification attempts and any delivery errors.</p>
+          </div>
+        </div>
+        {logContent}
       </section>
     </div>
   );

@@ -27,7 +27,8 @@ export default function ProtectedRoute() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" state={{ from: location }} replace />;
+    // AUTH_PAGES_DISABLED: redirect to app home page instead of disabled /login route
+    return <Navigate to="/clients" state={{ from: location }} replace />;
   }
 
   return <Outlet />;

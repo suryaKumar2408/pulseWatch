@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const rateLimit = require('express-rate-limit');
 const config = require('../config');
 const limits = require('../config/limits');
 const { getRedis } = require('../lib/redis');
@@ -109,6 +110,42 @@ const feedbackRateLimiter = skipDuringTests(createRedisRateLimiter({
   keyGenerator: (req) => req.user.id,
 }));
 
+function createLoginExpressRateLimiter(options = {}) {
+  return rateLimit({
+    windowMs: options.windowMs ?? 15 * 60 * 1000,
+    max: options.max ?? 15,
+    standardHeaders: true,
+    legacyHeaders: false,
+    skip: options.skip ?? (() => config.NODE_ENV === 'test'),
+    message: {
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: 'Too many sign-in attempts, please try again later',
+      },
+    },
+  });
+}
+
+function createMonitorCreateExpressRateLimiter(options = {}) {
+  return rateLimit({
+    windowMs: options.windowMs ?? 15 * 60 * 1000,
+    max: options.max ?? 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    keyGenerator: options.keyGenerator ?? ((req) => req.workspaceId || req.ip),
+    skip: options.skip ?? (() => config.NODE_ENV === 'test'),
+    message: {
+      error: {
+        code: 'RATE_LIMIT_EXCEEDED',
+        message: 'Too many monitor creation requests, please try again later',
+      },
+    },
+  });
+}
+
+const loginExpressRateLimiter = createLoginExpressRateLimiter();
+const monitorCreateExpressRateLimiter = createMonitorCreateExpressRateLimiter();
+
 module.exports = {
   globalRateLimiter,
   authRateLimiter,
@@ -116,4 +153,8 @@ module.exports = {
   workspaceInviteRateLimiter,
   workspaceRequestRateLimiter,
   feedbackRateLimiter,
+  createLoginExpressRateLimiter,
+  createMonitorCreateExpressRateLimiter,
+  loginExpressRateLimiter,
+  monitorCreateExpressRateLimiter,
 };

@@ -3,6 +3,8 @@
 const { Router } = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
+const { z } = require('zod');
 
 const config = require('../config');
 const logger = require('../lib/logger');
@@ -10,9 +12,10 @@ const { getDb } = require('../lib/db');
 const { registerSchema, loginSchema } = require('../lib/validators/auth');
 const { createError } = require('../middleware/errorHandler');
 const { requireAuth } = require('../middleware/auth');
-const { authRateLimiter } = require('../middleware/rateLimiter');
+const { authRateLimiter, loginExpressRateLimiter } = require('../middleware/rateLimiter');
 const { revokeToken } = require('../lib/tokenBlocklist');
 const { validateRequest } = require('../middleware/validateRequest');
+const oauth = require('../auth/oauth');
 
 const router = Router();
 const SESSION_COOKIE = 'pw_session';
@@ -67,22 +70,8 @@ function sanitizeUser(user) {
   return safe;
 }
 
-// ── POST /api/v1/auth/register ────────────────────────────────────────────────
-
-router.post('/register', authRateLimiter, validateRequest({ body: registerSchema }), async (req, res) => {
-  const { email, password } = registerSchema.parse(req.body);
-
-  const db = getDb();
-
-  const existing = await db.user.findUnique({ where: { email } });
-  if (existing) {
-    // Use a generic message to avoid confirming which emails are registered
-    throw createError('An account with this email already exists', 409, 'EMAIL_IN_USE');
-  }
-
-  const hashedPassword = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
-
-  const user = await db.$transaction(async (tx) => {
+async function createUserWithPersonalWorkspace(db, email, hashedPassword) {
+  return db.$transaction(async (tx) => {
     const createdUser = await tx.user.create({
       data: { email, password: hashedPassword },
     });
@@ -101,6 +90,24 @@ router.post('/register', authRateLimiter, validateRequest({ body: registerSchema
     });
     return createdUser;
   });
+}
+
+// ── POST /api/v1/auth/register ────────────────────────────────────────────────
+
+router.post('/register', loginExpressRateLimiter, authRateLimiter, validateRequest({ body: registerSchema }), async (req, res) => {
+  const { email, password } = registerSchema.parse(req.body);
+
+  const db = getDb();
+
+  const existing = await db.user.findUnique({ where: { email } });
+  if (existing) {
+    // Use a generic message to avoid confirming which emails are registered
+    throw createError('An account with this email already exists', 409, 'EMAIL_IN_USE');
+  }
+
+  const hashedPassword = await bcrypt.hash(password, config.BCRYPT_ROUNDS);
+
+  const user = await createUserWithPersonalWorkspace(db, email, hashedPassword);
 
   const token = signToken(user.id);
   setSessionCookie(res, token);
@@ -116,7 +123,7 @@ router.post('/register', authRateLimiter, validateRequest({ body: registerSchema
 
 // ── POST /api/v1/auth/login ───────────────────────────────────────────────────
 
-router.post('/login', authRateLimiter, validateRequest({ body: loginSchema }), async (req, res) => {
+router.post('/login', loginExpressRateLimiter, authRateLimiter, validateRequest({ body: loginSchema }), async (req, res) => {
   const { email, password } = loginSchema.parse(req.body);
 
   const db = getDb();
@@ -188,6 +195,135 @@ router.get('/me', requireAuth, validateRequest(), async (req, res) => {
     },
   });
 });
+
+// ── OAuth sign-in (Google, GitHub) ────────────────────────────────────────────
+// Flow: GET /oauth/:provider redirects to the provider; the provider redirects back to
+// GET /oauth/:provider/callback, which signs the user in and redirects to the frontend.
+
+const OAUTH_COOKIE = 'pw_oauth';
+const OAUTH_COOKIE_PATH = '/api/v1/auth/oauth';
+const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
+const oauthEmailSchema = z.string().email().max(320);
+const oauthProviderParamsSchema = z.object({ provider: z.string().min(1).max(32) });
+const oauthNoQuerySchema = z.object({}).strict();
+// Providers add their own parameters to the callback (scope, authuser, prompt, ...).
+const oauthCallbackQuerySchema = z.object({
+  code: z.string().max(2048).optional(),
+  state: z.string().max(512).optional(),
+  error: z.string().max(256).optional(),
+}).passthrough();
+
+function oauthCookieOptions() {
+  return {
+    httpOnly: true,
+    secure: config.NODE_ENV === 'production',
+    // Lax so the cookie is sent when the provider redirects the browser back to the callback.
+    sameSite: 'lax',
+    path: OAUTH_COOKIE_PATH,
+  };
+}
+
+function readCookie(req, name) {
+  const prefix = `${name}=`;
+  const match = req.headers.cookie
+    ?.split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix));
+  return match ? match.slice(prefix.length) : null;
+}
+
+function safeEqual(left, right) {
+  const a = Buffer.from(String(left));
+  const b = Buffer.from(String(right));
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function oauthFailure(res, reason) {
+  const frontend = config.FRONTEND_URL.replace(/\/+$/, '');
+  // AUTH_PAGES_DISABLED: redirect OAuth errors to app home page instead of disabled /login
+  return res.redirect(302, `${frontend}/clients?oauth_error=${encodeURIComponent(reason)}`);
+}
+
+router.get('/oauth/providers', validateRequest({ query: oauthNoQuerySchema }), (_req, res) => {
+  res.json({ data: { providers: oauth.enabledProviders(config) } });
+});
+
+router.get(
+  '/oauth/:provider',
+  loginExpressRateLimiter,
+  authRateLimiter,
+  validateRequest({ params: oauthProviderParamsSchema, query: oauthNoQuerySchema }),
+  (req, res) => {
+  const { provider } = req.params;
+  if (!oauth.isKnownProvider(provider) || !oauth.providerCredentials(config, provider)) {
+    return oauthFailure(res, 'provider_unavailable');
+  }
+
+  const state = oauth.createState();
+  const { verifier, challenge } = oauth.createPkcePair();
+  const signed = jwt.sign({ provider, state, verifier }, config.JWT_SECRET, {
+    expiresIn: Math.floor(OAUTH_STATE_TTL_MS / 1000),
+  });
+  res.cookie(OAUTH_COOKIE, signed, { ...oauthCookieOptions(), maxAge: OAUTH_STATE_TTL_MS });
+  return res.redirect(302, oauth.buildAuthorizeUrl(config, provider, { state, codeChallenge: challenge }));
+  },
+);
+
+router.get(
+  '/oauth/:provider/callback',
+  loginExpressRateLimiter,
+  authRateLimiter,
+  validateRequest({ params: oauthProviderParamsSchema, query: oauthCallbackQuerySchema }),
+  async (req, res) => {
+  const { provider } = req.params;
+  res.clearCookie(OAUTH_COOKIE, oauthCookieOptions());
+
+  if (!oauth.isKnownProvider(provider) || !oauth.providerCredentials(config, provider)) {
+    return oauthFailure(res, 'provider_unavailable');
+  }
+  if (req.query.error) return oauthFailure(res, 'access_denied');
+
+  let saved;
+  try {
+    saved = jwt.verify(readCookie(req, OAUTH_COOKIE) || '', config.JWT_SECRET);
+  } catch {
+    return oauthFailure(res, 'session_expired');
+  }
+
+  const { code, state } = req.query;
+  if (
+    typeof code !== 'string'
+    || typeof state !== 'string'
+    || saved.provider !== provider
+    || !safeEqual(saved.state, state)
+  ) {
+    return oauthFailure(res, 'invalid_state');
+  }
+
+  let email;
+  try {
+    email = await oauth.fetchVerifiedEmail(config, provider, { code, codeVerifier: saved.verifier });
+    email = oauthEmailSchema.parse(email);
+  } catch (error) {
+    logger.warn({ provider, reason: error.code || error.name }, 'OAuth sign-in failed');
+    return oauthFailure(res, error.code === 'OAUTH_EMAIL_NOT_VERIFIED' ? 'email_not_verified' : 'provider_error');
+  }
+
+  const db = getDb();
+  let user = await db.user.findUnique({ where: { email } });
+  if (!user) {
+    // OAuth accounts get a random password nobody knows, so only the provider can sign them in.
+    const unusablePassword = await bcrypt.hash(crypto.randomBytes(48).toString('hex'), config.BCRYPT_ROUNDS);
+    user = await createUserWithPersonalWorkspace(db, email, unusablePassword);
+    logger.info({ userId: user.id, provider }, 'User registered with OAuth');
+  } else {
+    logger.info({ userId: user.id, provider }, 'User logged in with OAuth');
+  }
+
+  setSessionCookie(res, signToken(user.id));
+  return res.redirect(302, `${config.FRONTEND_URL.replace(/\/+$/, '')}/clients`);
+  },
+);
 
 router.SESSION_COOKIE_PATH = SESSION_COOKIE_PATH;
 module.exports = router;

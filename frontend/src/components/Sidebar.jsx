@@ -1,11 +1,12 @@
 import { useEffect, useRef } from 'react';
-import { Bell, LogOut, Settings, Users, X } from 'lucide-react';
+import { Activity, Bell, LogOut, Settings, Users, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Wordmark } from './dh/primitives.jsx';
 
 const navItems = [
   { to: '/clients', icon: Users, label: 'Clients' },
+  { to: '/monitors', icon: Activity, label: 'Monitors' },
   { to: '/incidents', icon: Bell, label: 'Alerts' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];
@@ -101,17 +102,19 @@ export default function Sidebar({ isOpen = false, onClose }) {
         ))}
       </nav>
 
-      <div className="dh-app-footer">
-        {user?.email && <p className="dh-app-user-email">{user.email}</p>}
-        <button
-          type="button"
-          className="dh-app-nav-link dh-app-signout"
-          onClick={handleLogout}
-        >
-          <LogOut size={18} strokeWidth={1.5} aria-hidden="true" />
-          Sign out
-        </button>
-      </div>
+      {user && (
+        <div className="dh-app-footer">
+          {user.email && <p className="dh-app-user-email">{user.email}</p>}
+          <button
+            type="button"
+            className="dh-app-nav-link dh-app-signout"
+            onClick={handleLogout}
+          >
+            <LogOut size={18} strokeWidth={1.5} aria-hidden="true" />
+            Sign out
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

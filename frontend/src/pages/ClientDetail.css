@@ -1,0 +1,206 @@
+/* Client detail page */
+.dh-client-detail .clients-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 1.25rem;
+  padding: 0.4rem 0.9rem 0.4rem 0.7rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 999px;
+  color: var(--dh-ink);
+  background: var(--dh-surface-2);
+  font-size: 0.9rem;
+  text-decoration: none;
+  transition: border-color 200ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.dh-client-detail .clients-back-link:hover {
+  border-color: var(--dh-accent-text);
+  color: var(--dh-ink);
+}
+
+.dh-client-detail .clients-heading h1 {
+  font-family: var(--dh-font-display);
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.dh-client-detail .clients-heading p {
+  margin-top: 0.5rem;
+  color: var(--dh-ink);
+  opacity: 0.78;
+}
+
+.dh-client-detail .client-links {
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.dh-client-detail .client-links a {
+  padding: 0.5rem 0.95rem;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  color: var(--dh-ink);
+  background: var(--dh-surface-2);
+  font-weight: 550;
+  text-decoration: none;
+  transition: border-color 200ms cubic-bezier(.22, 1, .36, 1), color 200ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.dh-client-detail .client-links a:hover {
+  border-color: var(--dh-accent-text);
+  color: var(--dh-accent-text);
+}
+
+.dh-client-detail .client-links span {
+  color: var(--dh-ink);
+  opacity: 0.72;
+}
+
+.dh-detail-figures .dh-clients-figure__value.is-alert {
+  color: var(--dh-down-text, #B93A15);
+}
+
+.dh-client-detail .client-detail-section {
+  margin-top: 2.5rem;
+}
+
+.dh-client-detail .client-section-heading h2 {
+  font-family: var(--dh-font-display);
+  font-size: 1.6rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.dh-client-detail .client-section-heading > span {
+  min-width: 2rem;
+  padding: 0.15rem 0.65rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 999px;
+  color: var(--dh-ink);
+  background: var(--dh-surface-2);
+  font-family: var(--dh-font-mono);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.dh-client-detail .client-section-heading a {
+  color: var(--dh-accent-text);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.dh-client-detail .client-monitor-list,
+.dh-client-detail .client-incident-list {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.dh-client-detail .client-monitor-list li,
+.dh-client-detail .client-incident-list li {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--dh-border);
+  border-left: 4px solid var(--dh-border);
+  border-radius: 16px;
+  background: var(--dh-surface-2);
+}
+
+.dh-client-detail li[data-status="up"] {
+  border-left-color: var(--dh-up);
+}
+
+.dh-client-detail li[data-status="degraded"] {
+  border-left-color: var(--dh-degraded);
+}
+
+.dh-client-detail li[data-status="down"] {
+  border-left-color: var(--dh-down);
+}
+
+.dh-client-detail .client-monitor-list li > div > strong,
+.dh-client-detail .client-incident-list li > div > strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.dh-client-detail .client-monitor-list li > div > span {
+  font-family: var(--dh-font-mono);
+  font-size: 0.85rem;
+}
+
+.dh-client-detail .client-ssl-days {
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--dh-border);
+  color: var(--dh-ink);
+  font-family: var(--dh-font-mono);
+  font-size: 0.85rem;
+  opacity: 0.78;
+}
+
+.dh-client-detail .client-no-incidents {
+  border-left: 4px solid var(--dh-up);
+  border-radius: 16px;
+  background: var(--dh-surface-2);
+}
+
+.dh-client-detail .clients-empty {
+  border-radius: 20px;
+  background: var(--dh-surface-2);
+}
+
+/* Maintenance form, matched to the cards */
+.dh-client-detail .client-maintenance-form {
+  padding: clamp(1.25rem, 3vw, 1.75rem);
+  border-radius: 20px;
+  background: var(--dh-surface-2);
+}
+
+.dh-client-detail .client-maintenance-form input {
+  border-color: rgba(3, 18, 17, 0.45);
+  border-radius: 12px;
+  background: var(--dh-surface);
+}
+
+.dh-client-detail .client-maintenance-form input:focus-visible {
+  outline: 2px solid var(--dh-accent-text);
+  outline-offset: 2px;
+}
+
+.dh-client-detail .client-maintenance-list,
+.dh-client-detail .client-maintenance-empty {
+  border-radius: 16px;
+  background: var(--dh-surface-2);
+}
+
+.dh-client-detail .client-incident-step {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--dh-ink);
+  font-size: 0.875rem;
+}
+
+.dh-client-detail .client-danger-card {
+  display: grid;
+  gap: 1rem;
+  justify-items: start;
+  padding: 1.25rem;
+  border: 1px solid rgba(185, 58, 21, 0.45);
+  border-radius: 16px;
+  background: var(--dh-surface-2);
+}
+
+.dh-client-detail .client-danger-card p {
+  margin: 0;
+}
+
+.dh-client-detail .client-danger-error {
+  color: var(--dh-down-text, #B93A15);
+  font-weight: 600;
+}

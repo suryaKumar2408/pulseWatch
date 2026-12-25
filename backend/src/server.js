@@ -10,6 +10,7 @@ const { getMonthlyReportScheduler } = require('./scheduler/monthlyReportSchedule
 const { getRetentionScheduler } = require('./scheduler/retentionScheduler');
 const { createWorkspaceDeletionWorker } = require('./workspaces/workspaceDeletionWorker');
 const { closeWorkspaceDeletionQueue } = require('./workspaces/workspaceDeletionQueue');
+const { startSingletonTelegramPoller } = require('./notifications/telegramBotService');
 const createApp = require('./app');
 
 const app = createApp();
@@ -28,12 +29,20 @@ let scheduler = null;
 let reportScheduler = null;
 let retentionScheduler = null;
 let workspaceDeletionWorker = null;
+let telegramPoller = null;
 
 if (config.NODE_ENV !== 'test') {
   if (config.ENABLE_BACKGROUND_WORKER) {
     worker = createHealthCheckWorker();
     workspaceDeletionWorker = createWorkspaceDeletionWorker();
     logger.info('Health check background worker initialized');
+  }
+
+  if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_BOT_USERNAME) {
+    telegramPoller = startSingletonTelegramPoller({
+      botToken: config.TELEGRAM_BOT_TOKEN,
+      botUsername: config.TELEGRAM_BOT_USERNAME,
+    });
   }
 
   if (config.ENABLE_SCHEDULER) {
@@ -89,7 +98,15 @@ async function shutdown(signal) {
     });
   });
 
-  // 1. Stop scheduler
+  // 1. Stop scheduler and Telegram poller
+  if (telegramPoller) {
+    try {
+      await telegramPoller.stop();
+    } catch {
+      shutdownFailed = true;
+      logger.error('Error stopping Telegram poller');
+    }
+  }
   if (scheduler) {
     try {
       await scheduler.stop();

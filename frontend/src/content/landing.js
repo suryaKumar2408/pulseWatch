@@ -14,17 +14,18 @@ export const LANDING_CONTENT = {
       { label: 'Pricing', href: '#pricing' },
       { label: 'Sample report', href: '#sample-report' },
     ],
-    login: 'Log in',
+    // AUTH_PAGES_DISABLED: temporarily hide standalone Login link
+    // login: 'Log in',
     start: 'Start free',
   },
   hero: {
     eyebrow: 'Made for freelancers and small agencies',
     headlineLines: ['Know before your client', 'calls.'],
     accentWord: 'calls.',
-    description: `${BRAND.name} watches every client website, API and SSL certificate. When something breaks, it tells you what happened and what to check first.`,
+    description: `${BRAND.name} watches every client website and API. When something breaks, it tells you what happened and what to check first.`,
     primaryAction: 'Add your first client',
     secondaryAction: 'See a sample report',
-    note: 'Alerts on Telegram, Slack and email. Set up in about two minutes.',
+    note: 'Alerts on Telegram and your dashboard. Set up in about two minutes.',
     clientCard: {
       name: 'Patel Dental',
       status: 'Up',
@@ -74,9 +75,9 @@ export const LANDING_CONTENT = {
         visual: { kind: 'keyword', label: 'Page check', value: 'appointment confirmed', highlight: 'appointment' },
       },
       {
-        title: 'Certificates, counted down.',
-        description: 'We warn you 30, 7 and 1 day before an SSL certificate expires, so the padlock never turns into a warning.',
-        visual: { kind: 'certificate', days: 7, label: 'days left' },
+        title: 'Certificates, coming soon.',
+        description: 'SSL expiry warnings at 30, 7 and 1 day before expiry are coming soon, so the padlock never turns into a warning.',
+        visual: { kind: 'certificate', days: 7, label: 'coming soon' },
       },
       {
         title: 'A status page for every client.',
@@ -85,7 +86,7 @@ export const LANDING_CONTENT = {
       },
       {
         title: 'Reports that write themselves.',
-        description: 'On the first of the month each client gets uptime, incidents and certificate status in a clean email with your workspace name on it.',
+        description: 'Review monthly uptime and incidents for each client with your workspace name on it. Automated email delivery is coming soon.',
         visual: { kind: 'report', client: 'Patel Dental', label: 'Monthly report' },
       },
     ],
@@ -110,14 +111,22 @@ export const LANDING_CONTENT = {
   pricing: {
     headingLines: ['One price.', 'Every client.'],
     accentWord: 'Every',
+    mainText: 'Free during early access',
+    subText: "₹499/month later. We'll tell you before anything is charged.",
+    includedHeading: 'Available now',
     included: [
-      'Websites, APIs and SSL checks',
-      'Alerts on Telegram, Slack, email and webhooks',
+      'Website and API checks',
+      'Telegram and dashboard alerts',
       'A status page for each client',
       'Monthly client reports',
     ],
-    action: 'Create your workspace',
-    note: 'Plan limits are shown inside the app.',
+    comingSoonHeading: 'Coming soon',
+    comingSoon: [
+      'Email, Slack and webhook alerts',
+      'SSL checks',
+    ],
+    action: 'Get early access',
+    note: 'Up to 100 monitors per workspace.',
   },
   faq: {
     headingLines: ['A few questions,', 'answered.'],
@@ -129,7 +138,7 @@ export const LANDING_CONTENT = {
       },
       {
         question: 'Do my clients need an account?',
-        answer: 'No. They get a link and an email.',
+        answer: 'No. They get a read-only status page link.',
       },
       {
         question: "Is it safe to monitor sites I don't own?",
@@ -138,8 +147,9 @@ export const LANDING_CONTENT = {
     ],
   },
   closing: {
-    headingLines: ['Let the water tell you', 'when something moves.'],
-    accentWord: 'moves.',
+    headingLines: ['Hear it from Downhint,', 'not from your client.'],
+    accentWord: 'not from your client.',
+    description: 'Alerts on Telegram and your dashboard. Set up in about two minutes.',
     action: 'Add your first client',
   },
   footer: {
@@ -147,7 +157,8 @@ export const LANDING_CONTENT = {
     links: [
       { label: 'Features', href: '#features' },
       { label: 'Pricing', href: '#pricing' },
-      { label: 'Log in', href: '/login' },
+      // AUTH_PAGES_DISABLED: temporarily hide standalone Login link
+      // { label: 'Log in', href: '/login' },
       { label: 'Privacy', href: '/privacy' },
       { label: 'Terms', href: '/terms' },
     ],

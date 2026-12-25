@@ -4,7 +4,8 @@ import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext';
 import ProtectedRoute from './components/ProtectedRoute';
-import PublicOnlyRoute from './components/PublicOnlyRoute';
+// AUTH_PAGES_DISABLED: temporarily disabled standalone Login and Register routes
+// import PublicOnlyRoute from './components/PublicOnlyRoute';
 import Layout from './components/Layout';
 
 const LandingPage = lazy(() => import('./pages/LandingPage.jsx'));
@@ -14,8 +15,9 @@ const Incidents = lazy(() => import('./pages/Incidents.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const MonthlyReports = lazy(() => import('./pages/MonthlyReports.jsx'));
 const Settings = lazy(() => import('./pages/Settings.jsx'));
-const Login = lazy(() => import('./pages/Login.jsx'));
-const Register = lazy(() => import('./pages/Register.jsx'));
+// AUTH_PAGES_DISABLED: temporarily disabled standalone Login and Register pages
+// const Login = lazy(() => import('./pages/Login.jsx'));
+// const Register = lazy(() => import('./pages/Register.jsx'));
 const Clients = lazy(() => import('./pages/Clients.jsx'));
 const StatusPage = lazy(() => import('./pages/StatusPage.jsx'));
 const DemoStatusPage = lazy(() => import('./pages/DemoStatusPage.jsx'));
@@ -46,15 +48,21 @@ export default function App() {
               <Route path="/status/demo" element={<DemoStatusPage />} />
               <Route path="/status/:slug" element={<StatusPage />} />
 
+              {/* AUTH_PAGES_DISABLED: temporarily disabled standalone Login and Register routes
               <Route element={<PublicOnlyRoute />}>
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
               </Route>
+              */}
+
+              {/* AUTH_PAGES_DISABLED: allow logged-out visitors to open the app home page and see an empty state */}
+              <Route element={<Layout />}>
+                <Route path="/dashboard" element={<Navigate to="/clients" replace />} />
+                <Route path="/clients" element={<Clients />} />
+              </Route>
 
               <Route element={<ProtectedRoute />}>
                 <Route element={<Layout />}>
-                  <Route path="/dashboard" element={<Navigate to="/clients" replace />} />
-                  <Route path="/clients" element={<Clients />} />
                   <Route path="/clients/:id" element={<Clients />} />
                   <Route path="/monitors" element={<Monitors />} />
                   <Route path="/monitors/:id" element={<MonitorDetail />} />

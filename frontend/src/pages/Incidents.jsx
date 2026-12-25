@@ -220,7 +220,7 @@ export default function Incidents() {
       {/* Page Header */}
       <div className="page-header" style={{ marginBottom: 'var(--space-6)' }}>
         <div>
-          <h1 className="page-title">Incidents &amp; Alerts</h1>
+          <h1 className="page-title">Alerts</h1>
           <p className="page-subtitle">
             Outage tracking, root cause diagnosis, and notification dispatch logs
           </p>
@@ -249,7 +249,7 @@ export default function Incidents() {
                 width: 36,
                 height: 36,
                 borderRadius: 'var(--radius-md)',
-                background: 'rgba(239, 68, 68, 0.2)',
+                background: 'rgba(228, 87, 46, 0.2)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -259,10 +259,10 @@ export default function Incidents() {
               <AlertTriangle size={20} />
             </div>
             <div>
-              <div style={{ fontWeight: 'var(--weight-bold)', color: '#ffffff', fontSize: 'var(--text-sm)' }}>
+              <div style={{ fontWeight: 'var(--weight-bold)', color: 'var(--color-text-primary)', fontSize: 'var(--text-sm)' }}>
                 {openIncidents.length} Ongoing Outage Incident{openIncidents.length > 1 ? 's' : ''} Active
               </div>
-              <div style={{ fontSize: 'var(--text-xs)', color: 'rgba(255, 255, 255, 0.75)', marginTop: 2 }}>
+              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', marginTop: 2 }}>
                 Monitoring workers are continuously probing for recovery. Affected services are highlighted below.
               </div>
             </div>
@@ -271,7 +271,7 @@ export default function Incidents() {
           <button
             type="button"
             className="btn btn-secondary"
-            style={{ fontSize: 'var(--text-xs)', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+            style={{ fontSize: 'var(--text-xs)', borderColor: 'rgba(228, 87, 46, 0.4)' }}
             onClick={() => {
               setActiveTab('incidents');
               setIncidentStatusFilter('OPEN');

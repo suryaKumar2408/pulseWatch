@@ -11,11 +11,12 @@ const {
   clientIdParamsSchema,
 } = require('../lib/validators/client');
 const { createMonitorSchema } = require('../lib/validators/monitor');
+const logger = require('../lib/logger');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { getDb } = require('../lib/db');
 const { getRedis } = require('../lib/redis');
 const limits = require('../config/limits');
-const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
+const { workspaceRequestRateLimiter, monitorCreateExpressRateLimiter } = require('../middleware/rateLimiter');
 const { presets } = require('../clients/monitorPresets');
 const { summarizeClient } = require('../clients/summarizeClient');
 const {
@@ -37,6 +38,10 @@ const {
 const router = Router();
 router.use(requireAuth, requireWorkspaceScope, workspaceRequestRateLimiter);
 router.workspaceScoped = true;
+
+const deleteClientQuerySchema = z.object({
+  deleteMonitors: z.enum(['true', 'false']).optional(),
+}).strict();
 
 const quickAddSchema = z.object({
   preset: z.enum(Object.keys(presets)),
@@ -208,21 +213,41 @@ router.patch(
 router.delete(
   '/:id',
   requireWorkspacePermission('client:manage'),
-  validateRequest({ params: clientIdParamsSchema }),
+  validateRequest({ params: clientIdParamsSchema, query: deleteClientQuerySchema }),
   async (req, res) => {
+    const { deleteMonitors } = deleteClientQuerySchema.parse(req.query);
     const client = await req.db.client.findFirst({ where: { id: req.params.id } });
     if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+
     const monitorCount = await req.db.monitor.count({ where: { clientId: client.id } });
-    if (monitorCount > 0) {
-      throw createError('A client with monitors cannot be deleted', 409, 'CLIENT_HAS_MONITORS');
+    if (monitorCount > 0 && deleteMonitors !== 'true') {
+      throw createError(
+        'A client with monitors cannot be deleted unless its monitors are deleted too',
+        409,
+        'CLIENT_HAS_MONITORS',
+      );
     }
-    await req.db.client.delete({ where: { id: client.id } });
+
+    // Monitors are removed first because the database restricts deleting a client that still
+    // has monitors. Their checks, incidents and notifications are removed by cascade.
+    await req.db.$transaction(async (transactionDb) => {
+      if (monitorCount > 0) {
+        await transactionDb.monitor.deleteMany({ where: { clientId: client.id } });
+      }
+      await transactionDb.client.delete({ where: { id: client.id } });
+    });
+
+    logger.info(
+      { clientId: client.id, userId: req.user.id, deletedMonitors: monitorCount },
+      'Client deleted',
+    );
     return res.status(204).send();
   },
 );
 
 router.post(
   '/:id/monitors/quick-add',
+  monitorCreateExpressRateLimiter,
   requireWorkspacePermission('monitor:manage'),
   validateRequest({ params: clientIdParamsSchema, body: quickAddSchema }),
   async (req, res) => {

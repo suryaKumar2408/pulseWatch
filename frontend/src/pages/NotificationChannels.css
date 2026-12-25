@@ -84,6 +84,57 @@
   background: var(--color-up-muted);
 }
 
+.notification-telegram-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-primary);
+}
+
+.notification-telegram-card a {
+  color: var(--color-brand);
+  text-decoration: underline;
+}
+
+.notification-coming-soon {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+
+.notification-coming-soon__heading {
+  margin: 0;
+  font-weight: var(--weight-medium);
+  color: var(--color-text-secondary);
+}
+
+.notification-coming-soon__list {
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+}
+
+.notification-coming-soon__list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  opacity: 0.72;
+}
+
+.notification-coming-soon__status {
+  color: var(--color-text-muted);
+}
+
 .notification-channel-list,
 .notification-log-list {
   list-style: none;
@@ -203,4 +254,46 @@
   .notification-channel-actions {
     justify-content: flex-start;
   }
+}
+
+/* Settings page card layout */
+.notification-intro {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.settings-section-body.notification-manager,
+.settings-section-body.notification-delivery-log {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: 0;
+}
+
+/* Webhook payload sample, collapsed by default */
+.notification-payload {
+  grid-column: 1 / -1;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-bg-secondary);
+}
+
+.notification-payload summary {
+  cursor: pointer;
+  color: var(--color-text-primary);
+  font-weight: var(--weight-medium);
+}
+
+.notification-payload pre {
+  margin: var(--space-3) 0;
+  padding: var(--space-4);
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  background: var(--color-bg-primary);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  line-height: 1.5;
 }

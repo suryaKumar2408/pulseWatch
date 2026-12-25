@@ -23,7 +23,7 @@ const { evaluateRules } = require('../rules/evaluateRules');
 const { presets } = require('../clients/monitorPresets');
 const { z } = require('zod');
 const limits = require('../config/limits');
-const { workspaceRequestRateLimiter } = require('../middleware/rateLimiter');
+const { workspaceRequestRateLimiter, monitorCreateExpressRateLimiter } = require('../middleware/rateLimiter');
 const {
   requireWorkspaceScope,
   requireWorkspacePermission,
@@ -172,7 +172,7 @@ async function assertNotificationChannels(db, channelIds, userId) {
 
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
-router.post('/', requireWorkspacePermission('monitor:manage'), enforceMinimumMonitorInterval, validateRequest({ body: createMonitorSchema }), async (req, res) => {
+router.post('/', monitorCreateExpressRateLimiter, requireWorkspacePermission('monitor:manage'), enforceMinimumMonitorInterval, validateRequest({ body: createMonitorSchema }), async (req, res) => {
   const data = createMonitorSchema.parse(req.body);
 
   assertMinimumMonitorInterval(data.intervalSeconds, limits.minimumMonitorIntervalSeconds);

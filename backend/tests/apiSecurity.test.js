@@ -390,6 +390,9 @@ describe('API security baseline gaps', () => {
       ...findRouteLayers(healthRouter, 'get', '/ready'),
       ...findRouteLayers(authRouter, 'post', '/register'),
       ...findRouteLayers(authRouter, 'post', '/login'),
+      ...findRouteLayers(authRouter, 'get', '/oauth/providers'),
+      ...findRouteLayers(authRouter, 'get', '/oauth/:provider'),
+      ...findRouteLayers(authRouter, 'get', '/oauth/:provider/callback'),
       ...findRouteLayers(publicStatusRouter, 'get', '/:slug'),
       ...findRouteLayers(monthlyReportsRouter, 'get', '/unsubscribe'),
     ]);

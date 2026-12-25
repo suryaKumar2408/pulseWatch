@@ -21,8 +21,10 @@ import EmptyState from '../components/ui/EmptyState';
 import ErrorBanner from '../components/ui/ErrorBanner';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import AuthModal from '../components/AuthModal';
 import MonitorModal from '../components/monitors/MonitorModal';
 import { TableRowSkeleton } from '../components/ui/LoadingSkeleton';
+import { useRequireAuth } from '../hooks/useRequireAuth';
 import { useToast } from '../hooks/useToast';
 
 function formatRelativeTime(dateString) {
@@ -42,6 +44,7 @@ function formatRelativeTime(dateString) {
 
 export default function Monitors() {
   const { toast } = useToast();
+  const { authLoading, authModalOpen, closeAuthModal, requireAuth } = useRequireAuth();
   const [monitors, setMonitors] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
@@ -158,10 +161,12 @@ export default function Monitors() {
     setModalOpen(true);
   };
 
-  // Open Create Modal
+  // Open Create Modal (guarded by auth state)
   const handleCreateClick = () => {
-    setEditingMonitor(null);
-    setModalOpen(true);
+    requireAuth(() => {
+      setEditingMonitor(null);
+      setModalOpen(true);
+    });
   };
 
   // Handle Save Success (Create or Edit)
@@ -264,6 +269,7 @@ export default function Monitors() {
             type="button"
             className="btn btn-primary"
             onClick={handleCreateClick}
+            disabled={authLoading}
           >
             <Plus size={16} />
             <span>Create Monitor</span>
@@ -405,7 +411,7 @@ export default function Monitors() {
             icon={Activity}
             title="No monitors configured yet"
             description="Start monitoring your HTTP/HTTPS endpoints, APIs, and microservices in real-time."
-            actionText="Create First Monitor"
+            actionLabel="Create First Monitor"
             onAction={handleCreateClick}
           />
         </div>
@@ -616,6 +622,11 @@ export default function Monitors() {
         confirmText="Delete Monitor"
         confirmVariant="danger"
         isLoading={isDeleting}
+      />
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={closeAuthModal}
       />
     </div>
   );

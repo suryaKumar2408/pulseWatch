@@ -1,0 +1,47 @@
+.settings-container {
+  display: grid;
+  gap: 1.5rem;
+}
+
+.settings-container .settings-card-title {
+  font-family: var(--dh-font-display, var(--font-sans));
+  font-size: 1.35rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.settings-container .settings-section-card {
+  border-radius: 20px;
+}
+
+.settings-container .settings-row-label {
+  display: block;
+  font-weight: 600;
+}
+
+.settings-container .settings-row-desc {
+  margin-top: 0.15rem;
+  color: var(--color-text-secondary);
+  font-size: var(--text-sm);
+}
+
+.settings-value-mono {
+  color: var(--color-text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.settings-account-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.5rem;
+}
+
+.settings-version {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  text-align: center;
+}

@@ -22,6 +22,8 @@ import EmptyState from '../components/ui/EmptyState';
 import ErrorBanner from '../components/ui/ErrorBanner';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import { TableRowSkeleton } from '../components/ui/LoadingSkeleton';
+import AuthModal from '../components/AuthModal';
+import { useRequireAuth } from '../hooks/useRequireAuth';
 import { BRAND } from '../config/brand.js';
 
 function formatRelativeTime(dateString) {
@@ -52,6 +54,11 @@ function formatDuration(seconds) {
 
 export default function Dashboard() {
   const navigate = useNavigate();
+  const { authLoading, authModalOpen, closeAuthModal, requireAuth } = useRequireAuth();
+
+  const handleNewMonitorClick = () => {
+    requireAuth(() => navigate('/monitors'));
+  };
 
   // Selected period for analytics
   const [period, setPeriod] = useState('24h');
@@ -253,8 +260,8 @@ export default function Dashboard() {
                 gap: 4,
                 padding: '2px 8px',
                 borderRadius: 'var(--radius-full)',
-                background: 'rgba(16, 185, 129, 0.1)',
-                border: '1px solid rgba(16, 185, 129, 0.25)',
+                background: 'rgba(15, 166, 122, 0.1)',
+                border: '1px solid rgba(15, 166, 122, 0.25)',
                 fontSize: 'var(--text-xs)',
                 color: 'var(--color-up)',
                 fontFamily: 'var(--font-mono)',
@@ -323,7 +330,8 @@ export default function Dashboard() {
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => navigate('/monitors')}
+            onClick={handleNewMonitorClick}
+            disabled={authLoading}
           >
             <Plus size={16} />
             <span>New Monitor</span>
@@ -363,7 +371,7 @@ export default function Dashboard() {
               style={{
                 padding: '4px 12px',
                 fontSize: 'var(--text-xs)',
-                borderColor: 'rgba(239, 68, 68, 0.4)',
+                borderColor: 'rgba(228, 87, 46, 0.4)',
                 color: 'var(--color-down)',
                 textDecoration: 'none',
               }}
@@ -495,7 +503,7 @@ export default function Dashboard() {
               <span>DOWN ({healthStats.down})</span>
             </div>
             <div className="health-legend-item">
-              <span className="health-legend-dot" style={{ background: '#f59e0b' }} />
+              <span className="health-legend-dot" style={{ background: '#D99A1F' }} />
               <span>UNKNOWN ({healthStats.unknown})</span>
             </div>
             {healthStats.paused > 0 && (
@@ -615,7 +623,7 @@ export default function Dashboard() {
                                     m.lastResponseTimeMs < 300
                                       ? 'var(--color-up)'
                                       : m.lastResponseTimeMs < 1000
-                                      ? '#f59e0b'
+                                      ? '#D99A1F'
                                       : 'var(--color-down)',
                                 }}
                               >
@@ -697,8 +705,8 @@ export default function Dashboard() {
                     alignItems: 'center',
                     gap: 'var(--space-3)',
                     padding: 'var(--space-4)',
-                    background: 'rgba(16, 185, 129, 0.05)',
-                    border: '1px solid rgba(16, 185, 129, 0.2)',
+                    background: 'rgba(15, 166, 122, 0.05)',
+                    border: '1px solid rgba(15, 166, 122, 0.2)',
                     borderRadius: 'var(--radius-lg)',
                   }}
                 >
@@ -724,8 +732,8 @@ export default function Dashboard() {
                           alignItems: 'flex-start',
                           justifyContent: 'space-between',
                           padding: 'var(--space-3) var(--space-4)',
-                          background: isOpen ? 'rgba(239, 68, 68, 0.06)' : 'var(--color-bg-primary)',
-                          border: `1px solid ${isOpen ? 'rgba(239, 68, 68, 0.3)' : 'var(--color-border-subtle)'}`,
+                          background: isOpen ? 'rgba(228, 87, 46, 0.06)' : 'var(--color-bg-primary)',
+                          border: `1px solid ${isOpen ? 'rgba(228, 87, 46, 0.3)' : 'var(--color-border-subtle)'}`,
                           borderRadius: 'var(--radius-lg)',
                           gap: 'var(--space-3)',
                         }}
@@ -806,14 +814,14 @@ export default function Dashboard() {
 
               <div className="percentile-card">
                 <div className="percentile-label">P95 (95th)</div>
-                <div className="percentile-value" style={{ color: '#60a5fa' }}>
+                <div className="percentile-value" style={{ color: '#00AEBB' }}>
                   {p95Latency != null ? `${Math.round(p95Latency)}ms` : '—'}
                 </div>
               </div>
 
               <div className="percentile-card">
                 <div className="percentile-label">P99 (99th)</div>
-                <div className="percentile-value" style={{ color: '#c084fc' }}>
+                <div className="percentile-value" style={{ color: '#5B6763' }}>
                   {p99Latency != null ? `${Math.round(p99Latency)}ms` : '—'}
                 </div>
               </div>
@@ -908,7 +916,7 @@ export default function Dashboard() {
                             className="tag"
                             style={{
                               color: isSuccess ? 'var(--color-up)' : 'var(--color-down)',
-                              borderColor: isSuccess ? 'rgba(16, 185, 129, 0.3)' : 'rgba(239, 68, 68, 0.3)',
+                              borderColor: isSuccess ? 'rgba(15, 166, 122, 0.3)' : 'rgba(228, 87, 46, 0.3)',
                             }}
                           >
                             HTTP {check.statusCode}
@@ -934,6 +942,11 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      <AuthModal
+        isOpen={authModalOpen}
+        onClose={closeAuthModal}
+      />
     </div>
   );
 }

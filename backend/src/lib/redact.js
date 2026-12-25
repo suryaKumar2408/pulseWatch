@@ -1,6 +1,7 @@
 'use strict';
 
-const SENSITIVE_KEY = /(authorization|password|token|cookie|secret|api.?key|webhook.?url|ciphertext|auth.?tag)/i;
+const SENSITIVE_KEY = /(authorization|password|token|cookie|secret|api.?key|webhook.?url|ciphertext|auth.?tag|bot.?token)/i;
+const TELEGRAM_BOT_URL_TOKEN = /\bbot\d+:[A-Za-z0-9_-]+/gi;
 const BEARER_TOKEN = /\bBearer\s+\S+/gi;
 const SENSITIVE_ASSIGNMENT = /((?:authorization|password|access_token|refresh_token|token|cookie|secret|api[_-]?key)\s*[:=]\s*)["']?[^&\s"'`]*/gi;
 const SENSITIVE_QUERY = /([?&](?:authorization|password|token|access_token|refresh_token|cookie|secret|api_key)=)[^&#]*/gi;
@@ -27,6 +28,7 @@ function redactResponseSnippet(value, maxBytes = 1024, sensitiveValues = []) {
     .filter((secret) => typeof secret === 'string' && secret.length > 0)
     .reduce((text, secret) => text.split(secret).join('[REDACTED]'), value);
   const redacted = withSecretsRedacted
+    .replace(TELEGRAM_BOT_URL_TOKEN, 'bot[REDACTED]')
     .replace(BEARER_TOKEN, 'Bearer [REDACTED]')
     .replace(RESPONSE_JWT, '[REDACTED]')
     .replace(RESPONSE_KNOWN_TOKEN, '[REDACTED]')
@@ -40,6 +42,7 @@ function redactResponseSnippet(value, maxBytes = 1024, sensitiveValues = []) {
 function redactSensitive(value, seen = new WeakSet()) {
   if (typeof value === 'string') {
     return value
+      .replace(TELEGRAM_BOT_URL_TOKEN, 'bot[REDACTED]')
       .replace(BEARER_TOKEN, 'Bearer [REDACTED]')
       .replace(SENSITIVE_ASSIGNMENT, '$1[REDACTED]');
   }
@@ -58,7 +61,9 @@ function redactSensitive(value, seen = new WeakSet()) {
     if (SENSITIVE_KEY.test(key)) {
       result[key] = '[REDACTED]';
     } else if (/^(url|originalUrl|href)$/i.test(key) && typeof value[key] === 'string') {
-      result[key] = value[key].replace(SENSITIVE_QUERY, '$1[REDACTED]');
+      result[key] = value[key]
+        .replace(TELEGRAM_BOT_URL_TOKEN, 'bot[REDACTED]')
+        .replace(SENSITIVE_QUERY, '$1[REDACTED]');
     } else {
       result[key] = redactSensitive(value[key], seen);
     }

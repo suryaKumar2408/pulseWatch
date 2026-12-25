@@ -23,6 +23,7 @@ const dns = require('dns').promises;
 const net = require('net');
 const { URL } = require('url');
 const logger = require('./logger');
+const { isBlockedAddress } = require('../net/safeFetch');
 
 // ── Blocked hostnames ─────────────────────────────────────────────────────────
 
@@ -123,6 +124,7 @@ function isBlockedIPv6(ip) {
 
   // Normalize: strip brackets that may appear in URL hostnames
   const normalized = ip.toLowerCase().replace(/^\[|\]$/g, '');
+  if (isBlockedAddress(normalized)) return true;
 
   return (
     normalized === '::1' ||                    // loopback
@@ -154,7 +156,7 @@ function checkLiteralIp(ip) {
     return null;
   }
 
-  if (net.isIPv4(clean) && isBlockedIPv4(clean)) {
+  if (net.isIPv4(clean) && (isBlockedIPv4(clean) || isBlockedAddress(clean))) {
     return `IP address ${clean} is in a blocked range (private/loopback/link-local)`;
   }
   if (net.isIPv6(clean) && isBlockedIPv6(clean)) {
@@ -235,9 +237,11 @@ async function validateUrlSsrf(rawUrl, options = {}) {
   // ── 4. DNS resolution + IP range check ───────────────────────────────────
   // Skip for literal IPs (already checked above)
   if (!net.isIPv4(hostname) && !net.isIPv6(hostname.replace(/^\[|\]$/g, ''))) {
-    const timeout = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error('DNS timeout')), dnsTimeoutMs),
-    );
+    let timeoutHandle;
+    const timeout = new Promise((_, reject) => {
+      timeoutHandle = setTimeout(() => reject(new Error('DNS timeout')), dnsTimeoutMs);
+      if (typeof timeoutHandle.unref === 'function') timeoutHandle.unref();
+    });
 
     const resolveAll = Promise.allSettled([
       Promise.race([resolve4(hostname), timeout]),
@@ -251,6 +255,8 @@ async function validateUrlSsrf(rawUrl, options = {}) {
       // If we can't resolve DNS at all, allow the URL — the actual check will fail naturally
       logger.warn({ hostname, err: err.message }, 'SSRF: DNS resolution failed, allowing');
       return { safe: true };
+    } finally {
+      clearTimeout(timeoutHandle);
     }
 
     const ipv4Results = results[0].status === 'fulfilled' ? results[0].value : [];

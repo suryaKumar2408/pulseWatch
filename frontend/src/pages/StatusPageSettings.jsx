@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import api from '../lib/api';
+import './StatusPageSettings.css';
 
 const RESERVED_SLUGS = new Set([
   'admin', 'api', 'assets', 'dashboard', 'health', 'help', 'login', 'privacy',
@@ -27,7 +28,7 @@ export default function StatusPageSettings({ clientId, clientName, statusPage, o
   const [savedPage, setSavedPage] = useState(statusPage);
   const [slug, setSlug] = useState(statusPage?.slug || defaultSlug(clientName));
   const [title, setTitle] = useState(statusPage?.title || `${clientName} status`);
-  const [accentColor, setAccentColor] = useState(statusPage?.accentColor || '#6366f1');
+  const [accentColor, setAccentColor] = useState(statusPage?.accentColor || '#00717A');
   const [supportEmail, setSupportEmail] = useState(statusPage?.supportEmail || '');
   const [published, setPublished] = useState(statusPage?.published || false);
   const [slugMessage, setSlugMessage] = useState('');
@@ -156,7 +157,7 @@ export default function StatusPageSettings({ clientId, clientName, statusPage, o
                   setSlugMessageType('');
                 }}
               />
-              <button type="button" onClick={checkAvailability} disabled={checkingSlug}>
+              <button type="button" className="btn btn-secondary" onClick={checkAvailability} disabled={checkingSlug}>
                 {checkingSlug ? 'Checking…' : 'Check availability'}
               </button>
             </div>
@@ -207,7 +208,7 @@ export default function StatusPageSettings({ clientId, clientName, statusPage, o
             <button className="btn btn-primary" type="submit" disabled={saving}>
               {saving ? 'Saving…' : savedPage ? 'Save settings' : 'Create status page'}
             </button>
-            <button type="button" onClick={copyLink}>Copy public link</button>
+            <button type="button" className="btn btn-secondary" onClick={copyLink}>Copy public link</button>
           </div>
           {saveMessage && <p className="status-settings-message is-success" role="status">{saveMessage}</p>}
           {saveError && <p className="status-settings-message is-error" role="alert">{saveError}</p>}

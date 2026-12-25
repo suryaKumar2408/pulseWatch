@@ -76,6 +76,12 @@ const envSchema = z.object({
     .string()
     .regex(/^(?:[1-9]|1[0-5])m$/, 'JWT_EXPIRES_IN must be between 1m and 15m')
     .default('15m'),
+  FRONTEND_URL: z.string().url().default('http://localhost:5173'),
+  OAUTH_REDIRECT_BASE_URL: z.string().url().default('http://localhost:3000'),
+  GOOGLE_CLIENT_ID: z.string().optional(),
+  GOOGLE_CLIENT_SECRET: z.string().optional(),
+  GITHUB_CLIENT_ID: z.string().optional(),
+  GITHUB_CLIENT_SECRET: z.string().optional(),
   RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
   RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
   MAX_CLIENTS_PER_WORKSPACE: z.coerce.number().int().positive().default(25),
@@ -100,6 +106,12 @@ const envSchema = z.object({
   SCHEDULER_TICK_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
   TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
+  TELEGRAM_BOT_USERNAME: z
+    .string()
+    .trim()
+    .transform((value) => value.replace(/^@+/, ''))
+    .pipe(z.string().min(1))
+    .optional(),
   EMAIL_API_URL: z.string().url().refine((value) => {
     try {
       return new URL(value).protocol === 'https:';

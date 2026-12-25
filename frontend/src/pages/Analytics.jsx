@@ -296,8 +296,8 @@ export default function Analytics() {
       const passed = activeSummary.successfulChecks || 0;
       const failed = activeSummary.failedChecks || 0;
       return [
-        { name: 'Successful Probes', count: passed, fill: '#10b981' },
-        { name: 'Failed Probes', count: failed, fill: '#ef4444' },
+        { name: 'Successful Probes', count: passed, fill: '#0FA67A' },
+        { name: 'Failed Probes', count: failed, fill: '#E4572E' },
       ];
     }
   }, [selectedScope, monitorBreakdown, activeSummary]);
@@ -313,7 +313,7 @@ export default function Analytics() {
       <div className="page-header" style={{ marginBottom: 'var(--space-6)' }}>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <h1 className="page-title">Monitoring Analytics</h1>
+            <h1 className="page-title">Analytics</h1>
             <span
               style={{
                 display: 'inline-flex',
@@ -321,10 +321,10 @@ export default function Analytics() {
                 gap: 4,
                 padding: '2px 8px',
                 borderRadius: 'var(--radius-full)',
-                background: 'rgba(59, 130, 246, 0.1)',
-                border: '1px solid rgba(59, 130, 246, 0.25)',
+                background: 'rgba(0, 113, 122, 0.1)',
+                border: '1px solid rgba(0, 113, 122, 0.25)',
                 fontSize: 'var(--text-xs)',
-                color: '#60a5fa',
+                color: '#00AEBB',
                 fontFamily: 'var(--font-mono)',
               }}
             >
@@ -421,8 +421,8 @@ export default function Analytics() {
           style={{
             marginBottom: 'var(--space-6)',
             padding: 'var(--space-3) var(--space-4)',
-            background: 'rgba(59, 130, 246, 0.06)',
-            border: '1px solid rgba(59, 130, 246, 0.25)',
+            background: 'rgba(0, 113, 122, 0.06)',
+            border: '1px solid rgba(0, 113, 122, 0.25)',
             borderRadius: 'var(--radius-lg)',
             display: 'flex',
             alignItems: 'center',
@@ -432,7 +432,7 @@ export default function Analytics() {
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
-            <Server size={18} style={{ color: '#60a5fa' }} />
+            <Server size={18} style={{ color: '#00AEBB' }} />
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
                 <span style={{ fontWeight: 'var(--weight-semibold)', fontSize: 'var(--text-sm)', color: 'var(--color-text-primary)' }}>
@@ -676,7 +676,7 @@ export default function Analytics() {
             <div style={{ width: '100%', height: 260 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={latencyChartData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(3, 18, 17, 0.1)" vertical={false} />
                   <XAxis
                     dataKey="name"
                     stroke="var(--color-text-muted)"
@@ -698,9 +698,9 @@ export default function Analytics() {
                     align="right"
                     wrapperStyle={{ fontSize: 11, paddingBottom: 8 }}
                   />
-                  <Bar dataKey="avg" name="Average" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="p95" name="P95 Latency" fill="#60a5fa" radius={[4, 4, 0, 0]} />
-                  <Bar dataKey="p99" name="P99 Latency" fill="#c084fc" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="avg" name="Average" fill="#00717A" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="p95" name="P95 Latency" fill="#00AEBB" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="p99" name="P99 Latency" fill="#5B6763" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -711,11 +711,11 @@ export default function Analytics() {
                 <AreaChart data={latencyChartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                   <defs>
                     <linearGradient id="latencyGradient" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4} />
-                      <stop offset="95%" stopColor="#3b82f6" stopOpacity={0.0} />
+                      <stop offset="5%" stopColor="#00717A" stopOpacity={0.4} />
+                      <stop offset="95%" stopColor="#00717A" stopOpacity={0.0} />
                     </linearGradient>
                   </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(3, 18, 17, 0.1)" vertical={false} />
                   <XAxis dataKey="time" stroke="var(--color-text-muted)" fontSize={11} tickLine={false} />
                   <YAxis stroke="var(--color-text-muted)" fontSize={11} tickLine={false} unit="ms" />
                   <Tooltip
@@ -752,7 +752,7 @@ export default function Analytics() {
                     type="monotone"
                     dataKey="latency"
                     name="Response Time"
-                    stroke="#3b82f6"
+                    stroke="#00717A"
                     strokeWidth={2}
                     fillOpacity={1}
                     fill="url(#latencyGradient)"
@@ -788,7 +788,7 @@ export default function Analytics() {
             <div style={{ width: '100%', height: 260 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={checksChartData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(3, 18, 17, 0.1)" vertical={false} />
                   <XAxis
                     dataKey="name"
                     stroke="var(--color-text-muted)"
@@ -805,8 +805,8 @@ export default function Analytics() {
                     align="right"
                     wrapperStyle={{ fontSize: 11, paddingBottom: 8 }}
                   />
-                  <Bar dataKey="passed" name="Passed Checks" fill="#10b981" stackId="a" radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="failed" name="Failed Checks" fill="#ef4444" stackId="a" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="passed" name="Passed Checks" fill="#0FA67A" stackId="a" radius={[0, 0, 0, 0]} />
+                  <Bar dataKey="failed" name="Failed Checks" fill="#E4572E" stackId="a" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -815,7 +815,7 @@ export default function Analytics() {
             <div style={{ width: '100%', height: 260 }}>
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={checksChartData} margin={{ top: 20, right: 20, left: -10, bottom: 10 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(3, 18, 17, 0.1)" vertical={false} />
                   <XAxis dataKey="name" stroke="var(--color-text-muted)" fontSize={12} tickLine={false} />
                   <YAxis stroke="var(--color-text-muted)" fontSize={11} tickLine={false} />
                   <Tooltip
@@ -827,7 +827,7 @@ export default function Analytics() {
                       fontSize: 'var(--text-xs)',
                     }}
                   />
-                  <Bar dataKey="count" fill="#10b981" radius={[4, 4, 0, 0]} />
+                  <Bar dataKey="count" fill="#0FA67A" radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -929,7 +929,7 @@ export default function Analytics() {
                                   : uptime >= 99.5
                                   ? 'var(--color-up)'
                                   : uptime >= 95
-                                  ? '#f59e0b'
+                                  ? '#D99A1F'
                                   : 'var(--color-down)',
                             }}
                           >
@@ -961,7 +961,7 @@ export default function Analytics() {
                                   sum.averageResponseTime < 300
                                     ? 'var(--color-up)'
                                     : sum.averageResponseTime < 1000
-                                    ? '#f59e0b'
+                                    ? '#D99A1F'
                                     : 'var(--color-down)',
                               }}
                             >
@@ -1070,8 +1070,8 @@ export default function Analytics() {
                 alignItems: 'center',
                 gap: 'var(--space-3)',
                 padding: 'var(--space-4)',
-                background: 'rgba(16, 185, 129, 0.05)',
-                border: '1px solid rgba(16, 185, 129, 0.2)',
+                background: 'rgba(15, 166, 122, 0.05)',
+                border: '1px solid rgba(15, 166, 122, 0.2)',
                 borderRadius: 'var(--radius-lg)',
               }}
             >
@@ -1092,8 +1092,8 @@ export default function Analytics() {
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 padding: 'var(--space-4)',
-                background: 'rgba(239, 68, 68, 0.06)',
-                border: '1px solid rgba(239, 68, 68, 0.3)',
+                background: 'rgba(228, 87, 46, 0.06)',
+                border: '1px solid rgba(228, 87, 46, 0.3)',
                 borderRadius: 'var(--radius-lg)',
                 flexWrap: 'wrap',
                 gap: 'var(--space-3)',
@@ -1117,7 +1117,7 @@ export default function Analytics() {
                 style={{
                   padding: '4px 12px',
                   fontSize: 'var(--text-xs)',
-                  borderColor: 'rgba(239, 68, 68, 0.4)',
+                  borderColor: 'rgba(228, 87, 46, 0.4)',
                   color: 'var(--color-down)',
                   textDecoration: 'none',
                 }}

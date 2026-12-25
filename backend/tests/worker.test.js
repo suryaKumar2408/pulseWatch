@@ -621,6 +621,68 @@ describe('Background Health Check Processing & Worker', () => {
       await expect(enqueueHealthCheck('')).rejects.toThrow('monitorId is required');
       await expect(enqueueHealthCheck(null)).rejects.toThrow('monitorId is required');
     });
+
+    it('skips duplicate concurrent jobs for the same monitor using the Redis lock and releases it afterwards', async () => {
+      const locks = new Map();
+      const fakeRedis = {
+        set: jest.fn(async (key, token, _px, _ttl, nx) => {
+          if (nx === 'NX' && locks.has(key)) return null;
+          locks.set(key, token);
+          return 'OK';
+        }),
+        eval: jest.fn(async (_script, _numKeys, key, token) => {
+          if (locks.get(key) === token) {
+            locks.delete(key);
+            return 1;
+          }
+          return 0;
+        }),
+      };
+
+      let releaseSlowCheck;
+      const slowCheck = jest.fn(() => new Promise((resolve) => {
+        releaseSlowCheck = () => resolve({
+          success: true,
+          statusCode: 200,
+          responseTimeMs: 30,
+          errorCode: null,
+          errorMessage: null,
+        });
+      }));
+      mockDb.monitor.findUnique.mockResolvedValue(ACTIVE_MONITOR);
+
+      const deps = {
+        db: mockDb,
+        checkMonitor: slowCheck,
+        processCheckResult: mockProcessCheckResult,
+        getRedisClient: () => fakeRedis,
+      };
+
+      const firstJob = processMonitorCheckJob({ data: { monitorId: MONITOR_ID }, id: 'job-1' }, deps);
+      await new Promise((resolve) => setImmediate(resolve));
+
+      const duplicateOutcome = await processMonitorCheckJob({ data: { monitorId: MONITOR_ID }, id: 'job-2' }, deps);
+      expect(duplicateOutcome).toEqual({
+        skipped: true,
+        reason: 'MONITOR_CHECK_IN_PROGRESS',
+        monitorId: MONITOR_ID,
+      });
+
+      releaseSlowCheck();
+      const firstOutcome = await firstJob;
+      expect(firstOutcome.outcome).toBe('PROCESSED');
+      expect(locks.size).toBe(0);
+
+      slowCheck.mockResolvedValueOnce({
+        success: true,
+        statusCode: 200,
+        responseTimeMs: 25,
+        errorCode: null,
+        errorMessage: null,
+      });
+      const thirdOutcome = await processMonitorCheckJob({ data: { monitorId: MONITOR_ID }, id: 'job-3' }, deps);
+      expect(thirdOutcome.outcome).toBe('PROCESSED');
+    });
   });
 
   // ── Queue & Worker Factory & Lifecycle ────────────────────────────────────

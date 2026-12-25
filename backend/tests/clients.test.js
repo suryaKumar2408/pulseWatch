@@ -76,6 +76,44 @@ describe('/api/clients', () => {
     expect(deleted.status).toBe(204);
   });
 
+  it('refuses to delete a client that still has monitors unless asked to delete them too', async () => {
+    db.client.findFirst.mockResolvedValue(CLIENT);
+    db.monitor.count.mockResolvedValue(2);
+
+    const response = await asUser('delete', `/api/clients/${CLIENT.id}`);
+
+    expect(response.status).toBe(409);
+    expect(response.body.error.code).toBe('CLIENT_HAS_MONITORS');
+    expect(db.monitor.deleteMany).not.toHaveBeenCalled();
+    expect(db.client.delete).not.toHaveBeenCalled();
+  });
+
+  it('deletes a client together with its monitors when deleteMonitors is true', async () => {
+    db.client.findFirst.mockResolvedValue(CLIENT);
+    db.monitor.count.mockResolvedValue(2);
+
+    const response = await asUser('delete', `/api/clients/${CLIENT.id}?deleteMonitors=true`);
+
+    expect(response.status).toBe(204);
+    expect(db.monitor.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({ clientId: CLIENT.id }),
+    });
+    expect(db.client.delete).toHaveBeenCalledWith({
+      where: expect.objectContaining({ id: CLIENT.id }),
+    });
+    const deleteOrder = db.monitor.deleteMany.mock.invocationCallOrder[0];
+    expect(deleteOrder).toBeLessThan(db.client.delete.mock.invocationCallOrder[0]);
+  });
+
+  it('rejects unknown delete options', async () => {
+    db.client.findFirst.mockResolvedValue(CLIENT);
+
+    const response = await asUser('delete', `/api/clients/${CLIENT.id}?everything=true`);
+
+    expect(response.status).toBe(400);
+    expect(db.client.delete).not.toHaveBeenCalled();
+  });
+
   it('returns 404 for clients outside the selected workspace', async () => {
     db.membership.findFirst.mockResolvedValue(null);
     const workspaceResponse = await asUser('get', '/api/clients')

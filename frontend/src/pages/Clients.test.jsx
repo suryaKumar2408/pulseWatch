@@ -12,6 +12,17 @@ vi.mock('../lib/api', () => ({
   },
 }));
 
+const authState = vi.hoisted(() => ({
+  user: { id: 'user-1', email: 'owner@example.com' },
+  isAuthenticated: true,
+  isLoading: false,
+  loading: false,
+}));
+
+vi.mock('../hooks/useAuth', () => ({
+  useAuth: () => authState,
+}));
+
 const client = {
   id: 'client-1',
   name: 'Acme',
@@ -77,6 +88,10 @@ describe('Clients', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    authState.user = { id: 'user-1', email: 'owner@example.com' };
+    authState.isAuthenticated = true;
+    authState.isLoading = false;
+    authState.loading = false;
   });
 
   it('renders each client with status, open incidents, and lowest SSL days', async () => {
@@ -254,6 +269,49 @@ describe('Clients', () => {
       'href',
       '/reports?clientId=client-1',
     );
+  });
+
+  it('opens the sign-in modal instead of the monitor wizard when logged out', async () => {
+    authState.user = null;
+    authState.isAuthenticated = false;
+    mockClientDetail();
+
+    renderClients('/clients/client-1');
+    fireEvent.click(await screen.findByRole('button', { name: 'Add monitor' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(screen.getByText('To add a client or create a monitor, you have to sign up or log in.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Continue with Google' }))
+      .toHaveAttribute('href', '/api/v1/auth/oauth/google');
+    expect(screen.queryByRole('heading', { name: 'Add a monitor' })).not.toBeInTheDocument();
+  });
+
+  it('opens the sign-in modal without calling /api/clients when logged out user clicks Add client', async () => {
+    authState.user = null;
+    authState.isAuthenticated = false;
+
+    renderClients('/clients');
+    expect(await screen.findByText('No clients yet')).toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add client' })[0]);
+    expect(await screen.findByRole('dialog', { name: 'Sign in to continue' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Add a client' })).not.toBeInTheDocument();
+  });
+
+  it('disables Add client and Add monitor buttons while auth session check is loading', async () => {
+    authState.user = null;
+    authState.isAuthenticated = false;
+    authState.isLoading = true;
+    authState.loading = true;
+    mockClientDetail();
+
+    renderClients('/clients/client-1');
+    const addMonitorBtn = await screen.findByRole('button', { name: 'Add monitor' });
+    expect(addMonitorBtn).toBeDisabled();
+    fireEvent.click(addMonitorBtn);
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows a recoverable error when the client list cannot load', async () => {

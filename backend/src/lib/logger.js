@@ -17,6 +17,8 @@ const logger = pino({
     paths: [
       'password',
       'token',
+      'botToken',
+      'TELEGRAM_BOT_TOKEN',
       'secret',
       'authorization',
       'cookie',

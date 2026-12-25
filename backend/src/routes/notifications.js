@@ -6,10 +6,18 @@ const { getVault, MASKED_SECRET } = require('../lib/secretVault');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
 const { listNotificationsSchema } = require('../lib/validators/notification');
+const config = require('../config');
 const {
   retryNotification,
   maskWebhookRecipient,
+  formatIstTimestamp,
 } = require('../notifications/notificationService');
+const {
+  defaultCodeStore,
+  buildTelegramConnectUrl,
+  normalizeBotUsername,
+  sanitizeTelegramError,
+} = require('../notifications/telegramBotService');
 const { defaultRegistry } = require('../notifications/providers');
 const { validateSlackHook, validateWebhookUrl } = require('../notifications/providers');
 const {
@@ -63,6 +71,101 @@ async function readSecret(db, secretId, userId) {
   if (!record) throw createError('Notification channel secret not found', 400, 'VALIDATION_ERROR');
   return getVault().decrypt(record);
 }
+
+function getTelegramConfig() {
+  const botToken = config.TELEGRAM_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN || '';
+  const botUsername = normalizeBotUsername(
+    config.TELEGRAM_BOT_USERNAME || process.env.TELEGRAM_BOT_USERNAME || '',
+  );
+  return { botToken, botUsername, configured: Boolean(botToken && botUsername) };
+}
+
+router.get('/telegram/status', requireWorkspacePermission('channel:read'), validateRequest(), async (req, res) => {
+  const { configured, botUsername } = getTelegramConfig();
+  const channel = await req.db.notificationChannelEndpoint.findFirst({
+    where: { workspaceId: req.workspaceId, channel: 'TELEGRAM' },
+  });
+  return res.json({
+    data: {
+      configured,
+      botUsername: configured ? botUsername : null,
+      connected: Boolean(channel),
+      channel: channel ? channelResponse(channel) : null,
+    },
+  });
+});
+
+router.post('/telegram/connect', requireWorkspacePermission('channel:update'), validateRequest(), async (req, res) => {
+  const { configured, botUsername } = getTelegramConfig();
+  if (!configured) {
+    throw createError(
+      'Telegram alerts are not configured on the server',
+      503,
+      'TELEGRAM_NOT_CONFIGURED',
+    );
+  }
+  const { code, expiresAt } = await defaultCodeStore.createCode({
+    workspaceId: req.workspaceId,
+    userId: req.user.id,
+  });
+  const url = buildTelegramConnectUrl(botUsername, code);
+  return res.status(201).json({
+    data: {
+      code,
+      url,
+      expiresAt,
+    },
+  });
+});
+
+router.post('/telegram/test', requireWorkspacePermission('channel:update'), validateRequest(), async (req, res) => {
+  const { configured, botToken } = getTelegramConfig();
+  if (!configured) {
+    throw createError(
+      'Telegram alerts are not configured on the server',
+      503,
+      'TELEGRAM_NOT_CONFIGURED',
+    );
+  }
+  const channel = await req.db.notificationChannelEndpoint.findFirst({
+    where: { workspaceId: req.workspaceId, channel: 'TELEGRAM' },
+  });
+  if (!channel) {
+    throw createError('Telegram is not connected for this workspace', 404, 'TELEGRAM_NOT_CONNECTED');
+  }
+  try {
+    await defaultRegistry.get('TELEGRAM').send({
+      recipient: channel.recipient,
+      subject: '[Test Alert] Downhint Telegram connected',
+      body: `Test alert from Downhint.\nTime: ${formatIstTimestamp(new Date())}`,
+      metadata: { event: 'TEST' },
+    });
+  } catch (err) {
+    const safeMsg = sanitizeTelegramError(err, botToken);
+    throw createError(
+      `Telegram test alert failed: ${safeMsg}`,
+      502,
+      'NOTIFICATION_TEST_FAILED',
+    );
+  }
+  return res.json({ data: { delivered: true } });
+});
+
+router.delete('/telegram', requireWorkspacePermission('channel:update'), validateRequest(), async (req, res) => {
+  const channels = await req.db.notificationChannelEndpoint.findMany({
+    where: { workspaceId: req.workspaceId, channel: 'TELEGRAM' },
+    select: { id: true },
+  });
+  if (channels.length > 0) {
+    await req.db.notificationChannelEndpoint.deleteMany({
+      where: {
+        workspaceId: req.workspaceId,
+        channel: 'TELEGRAM',
+      },
+    });
+  }
+  return res.status(204).send();
+});
 
 router.get('/channels', requireWorkspacePermission('channel:read'), validateRequest(), async (req, res) => {
   const channels = await req.db.notificationChannelEndpoint.findMany({
@@ -234,7 +337,7 @@ router.delete(
     const db = req.db;
     const channel = await db.notificationChannelEndpoint.findFirst({
       where: { id: req.params.id, userId: req.user.id },
-      select: { id: true },
+      select: { id: true, workspaceId: true },
     });
     if (!channel || (channel.workspaceId && channel.workspaceId !== req.workspaceId)) {
       throw createError('Notification channel not found', 404, 'NOT_FOUND');

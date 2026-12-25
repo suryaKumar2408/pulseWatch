@@ -185,6 +185,9 @@ function makeRequestOptions(url, address, family, method, headers, options) {
     servername: url.protocol === 'https:' && !isIp ? hostname : undefined,
     rejectUnauthorized: options.allowInvalidCertificate ? false : undefined,
     captureCertificate: Boolean(options.captureCertificate),
+    // A resumed TLS session has no peer certificate. Certificate checks therefore use a
+    // fresh connection instead of the shared agent, which caches sessions per host.
+    ...(options.captureCertificate ? { agent: false } : {}),
     lookup(_hostname, lookupOptions, callback) {
       if (typeof lookupOptions === 'function') callback = lookupOptions;
       callback(null, address, family);

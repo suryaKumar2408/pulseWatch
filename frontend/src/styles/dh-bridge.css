@@ -1,0 +1,307 @@
+/* Bridge: moves the older page styles (index.css, Clients.css, StatusPage.css, ...)
+   onto the Downhint tokens. It only re-points variables and overrides a few rules.
+   Scope: the logged-in app (.dh-app) and the public status page (.public-status-page). */
+
+.public-status-page {
+  --dh-ink: #031211;
+  --dh-surface: #E8E4D3;
+  --dh-surface-2: #F4F1E6;
+  --dh-border: #D9D4BF;
+  --dh-accent: #00AEBB;
+  --dh-accent-text: #00717A;
+  --dh-on-accent: #031211;
+  --dh-up: #0FA67A;
+  --dh-degraded: #D99A1F;
+  --dh-down: #E4572E;
+  --dh-font-display: 'Fraunces Variable', Georgia, serif;
+  --dh-font-body: 'Inter Variable', Inter, system-ui, sans-serif;
+  --dh-font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', monospace;
+  --color-brand: var(--dh-accent-text);
+  --color-brand-hover: var(--dh-accent-text);
+}
+
+.dh-app,
+.public-status-page {
+  --dh-surface-3: #EEEADB;
+  --dh-up-text: #0A7656;
+  --dh-degraded-text: #8A5A00;
+  --dh-down-text: #B93A15;
+
+  --color-bg-primary: var(--dh-surface);
+  --color-bg-secondary: var(--dh-surface-2);
+  --color-bg-surface: var(--dh-surface-2);
+  --color-bg-elevated: var(--dh-surface-3);
+  --color-bg-overlay: rgba(3, 18, 17, 0.45);
+
+  --color-brand: var(--dh-accent-text);
+  --color-brand-hover: var(--dh-accent-text);
+  --color-brand-muted: rgba(0, 113, 122, 0.12);
+  --color-brand-glow: transparent;
+
+  --color-up: var(--dh-up);
+  --color-up-muted: rgba(15, 166, 122, 0.14);
+  --color-up-glow: transparent;
+  --color-down: var(--dh-down);
+  --color-down-muted: rgba(228, 87, 46, 0.12);
+  --color-down-glow: transparent;
+  --color-degraded: var(--dh-degraded);
+  --color-degraded-muted: rgba(217, 154, 31, 0.16);
+  --color-pending: rgba(3, 18, 17, 0.45);
+  --color-pending-muted: rgba(3, 18, 17, 0.08);
+
+  --color-text-primary: var(--dh-ink);
+  --color-text-secondary: rgba(3, 18, 17, 0.78);
+  --color-text-muted: rgba(3, 18, 17, 0.68);
+  --color-text-inverse: var(--dh-surface);
+
+  --color-border: var(--dh-border);
+  --color-border-subtle: rgba(217, 212, 191, 0.7);
+  --color-border-strong: #C4BEA3;
+  --color-border-brand: var(--dh-accent-text);
+
+  --color-error: var(--dh-down-text);
+  --color-warning: var(--dh-degraded-text);
+  --color-success: var(--dh-up-text);
+  --color-info: var(--dh-accent-text);
+
+  --font-sans: var(--dh-font-body);
+  --font-mono: var(--dh-font-mono);
+
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-brand: none;
+  --shadow-up: none;
+  --shadow-down: none;
+
+  font-family: var(--dh-font-body);
+}
+
+/* ── Headings and text ─────────────────────────────────────────────────── */
+.dh-app .page-title,
+.dh-app .clients-heading h1,
+.public-status-header h1 {
+  font-family: var(--dh-font-display);
+  font-weight: 450;
+  letter-spacing: -0.03em;
+}
+
+.dh-app .page-title {
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
+  line-height: 1.1;
+}
+
+.dh-app .stat-label,
+.dh-app .table th,
+.dh-app .sidebar-section-label {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* ── Focus ─────────────────────────────────────────────────────────────── */
+.dh-app :focus-visible,
+.public-status-page :focus-visible {
+  outline: 2px solid var(--dh-accent-text);
+  outline-offset: 2px;
+}
+
+.dh-app .form-input:focus,
+.dh-app .form-select:focus,
+.dh-app .form-textarea:focus {
+  border-color: var(--dh-accent-text);
+  box-shadow: none;
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+.dh-app .btn {
+  min-height: 2.5rem;
+  border-radius: 999px;
+}
+
+.dh-app .btn-primary {
+  color: var(--dh-surface);
+  background: var(--dh-ink);
+  border-color: var(--dh-ink);
+}
+
+.dh-app .btn-primary:hover:not(:disabled) {
+  color: var(--dh-surface);
+  background: var(--dh-accent-text);
+  border-color: var(--dh-accent-text);
+  box-shadow: none;
+  transform: translateY(-2px);
+}
+
+.dh-app .btn-secondary {
+  color: var(--dh-ink);
+  background: transparent;
+  border-color: var(--color-border-strong);
+}
+
+.dh-app .btn-secondary:hover:not(:disabled) {
+  background: transparent;
+  border-color: var(--dh-accent-text);
+}
+
+.dh-app .btn-ghost {
+  color: var(--dh-ink);
+}
+
+.dh-app .btn-danger {
+  color: var(--dh-down-text);
+  background: var(--color-down-muted);
+  border-color: rgba(185, 58, 21, 0.45);
+}
+
+.dh-app .btn-danger:hover:not(:disabled) {
+  background: rgba(228, 87, 46, 0.2);
+  box-shadow: none;
+}
+
+/* ── Cards and surfaces ────────────────────────────────────────────────── */
+.dh-app .card,
+.dh-app .stat-card,
+.dh-app .settings-section-card,
+.dh-app .incident-card-item,
+.dh-app .monitors-table,
+.dh-app .health-distribution-card {
+  box-shadow: none;
+}
+
+.dh-app .card-glass {
+  background: var(--dh-surface-2);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.dh-app .stat-card::before {
+  display: none;
+}
+
+.dh-app .stat-card:hover {
+  transform: none;
+}
+
+.dh-app .activity-item {
+  background: var(--dh-surface);
+}
+
+.dh-app .activity-item:hover {
+  background: var(--dh-surface-3);
+}
+
+/* ── Status colours: text needs a darker tone on light surfaces ─────────── */
+.dh-app .badge-up,
+.dh-app .event-badge-recovered,
+.dh-app .incident-badge-resolved,
+.dh-app .notif-badge-delivered {
+  color: var(--dh-up-text);
+}
+
+.dh-app .badge-down,
+.dh-app .event-badge-down,
+.dh-app .incident-badge-open,
+.dh-app .notif-badge-failed,
+.dh-app .form-error,
+.dh-app .form-required,
+.dh-app .error-banner {
+  color: var(--dh-down-text);
+}
+
+.dh-app .badge-degraded,
+.dh-app .notif-badge-pending {
+  color: var(--dh-degraded-text);
+}
+
+.dh-app .status-dot,
+.dh-app .activity-status-dot,
+.dh-app .health-segment-up,
+.dh-app .health-segment-down,
+.dh-app .toggle-switch-thumb {
+  box-shadow: none !important;
+}
+
+.dh-app .ongoing-alert-banner {
+  animation: none;
+  background: var(--color-down-muted);
+  border-color: rgba(185, 58, 21, 0.45);
+}
+
+/* ── Requests methods: neutral, no extra hues ──────────────────────────── */
+.dh-app .badge-method {
+  color: var(--dh-ink);
+  background: var(--dh-surface-3);
+  border: 1px solid var(--color-border-strong);
+}
+
+.dh-app .badge-method-delete {
+  color: var(--dh-down-text);
+  background: var(--color-down-muted);
+}
+
+/* ── Filters and tabs ──────────────────────────────────────────────────── */
+.dh-app .period-btn.active {
+  color: var(--dh-surface);
+  background: var(--dh-ink);
+  box-shadow: none;
+}
+
+.dh-app .preset-pill:hover,
+.dh-app .preset-pill.active {
+  color: var(--dh-accent-text);
+}
+
+/* ── Modals ────────────────────────────────────────────────────────────── */
+.dh-app .modal-backdrop {
+  background: rgba(3, 18, 17, 0.45);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.dh-app .modal-container {
+  background: var(--dh-surface-2);
+  box-shadow: none;
+}
+
+/* ── Loading ───────────────────────────────────────────────────────────── */
+.dh-app .skeleton {
+  background: var(--dh-border);
+  animation: dh-bridge-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes dh-bridge-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.5; }
+}
+
+.dh-app .spinner {
+  border-top-color: var(--dh-accent-text);
+}
+
+/* ── Public status page ────────────────────────────────────────────────── */
+.public-status-header {
+  border-top-color: var(--status-accent, var(--dh-accent));
+}
+
+.public-status-banner {
+  border-radius: 14px;
+}
+
+.public-status-footer a {
+  color: var(--dh-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dh-app .skeleton {
+    animation: none;
+  }
+}

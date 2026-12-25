@@ -47,21 +47,22 @@ describe('landing page', () => {
     expect(screen.getByRole('heading', { name: 'What your client sees.' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'One price. Every client.' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /questions/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Let the water tell you when something moves.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Hear it from Downhint, not from your client.' })).toBeInTheDocument();
   });
 
-  it('points sign-in and signup calls to action at the existing routes', () => {
+  it('hides Login links and points calls to action at the app home page', () => {
     renderLanding();
 
-    const loginLinks = screen.getAllByRole('link', { name: 'Log in' });
-    expect(loginLinks).toHaveLength(2);
-    loginLinks.forEach((link) => expect(link).toHaveAttribute('href', '/login'));
-    expect(screen.getByRole('link', { name: 'Start free' })).toHaveAttribute('href', '/register');
+    expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start free' })).toHaveAttribute('href', '/clients');
     const signupLinks = screen.getAllByRole('link', { name: 'Add your first client' });
     expect(signupLinks).toHaveLength(2);
-    signupLinks.forEach((link) => expect(link).toHaveAttribute('href', '/register'));
-    expect(screen.getByRole('link', { name: 'Create your workspace' }))
-      .toHaveAttribute('href', '/register');
+    signupLinks.forEach((link) => expect(link).toHaveAttribute('href', '/clients'));
+    expect(screen.getByRole('link', { name: 'Get early access' }))
+      .toHaveAttribute('href', '/clients');
+    expect(screen.getByText('Free during early access')).toBeInTheDocument();
+    expect(screen.getByText("₹499/month later. We'll tell you before anything is charged.")).toBeInTheDocument();
+    expect(screen.getByText('Up to 100 monitors per workspace.')).toBeInTheDocument();
   });
 
   it('exposes FAQ answers through keyboard-focusable accordion buttons', () => {

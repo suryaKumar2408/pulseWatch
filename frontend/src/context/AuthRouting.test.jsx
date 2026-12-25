@@ -19,24 +19,22 @@ vi.mock('../lib/api', () => ({
 
 const signedInUser = { id: 'user-1', email: 'user@example.com' };
 
-function ClientsPage() {
+function MonitorsPage() {
   useEffect(() => {
-    api.get('/api/clients').catch(() => {});
+    api.get('/api/v1/monitors').catch(() => {});
   }, []);
-  return <p>Clients page</p>;
+  return <p>Monitors page</p>;
 }
 
-function AuthRoutes({ initialPath = '/clients' }) {
+function AuthRoutes({ initialPath = '/monitors' }) {
   return (
     <MemoryRouter initialEntries={[initialPath]}>
       <AuthProvider>
         <Routes>
-          <Route element={<PublicOnlyRoute />}>
-            <Route path="/login" element={<p>Login page</p>} />
-          </Route>
+          <Route path="/clients" element={<p>Clients home page</p>} />
           <Route element={<ProtectedRoute />}>
             <Route path="/dashboard" element={<Navigate to="/clients" replace />} />
-            <Route path="/clients" element={<ClientsPage />} />
+            <Route path="/monitors" element={<MonitorsPage />} />
           </Route>
         </Routes>
       </AuthProvider>
@@ -51,12 +49,12 @@ describe('authentication routing after unauthorized responses', () => {
     vi.clearAllMocks();
   });
 
-  it('signs out after a clients 401 and stays on the login page', async () => {
+  it('signs out after a protected API 401 and redirects to the home page', async () => {
     api.get.mockImplementation((path) => {
       if (path === '/api/v1/auth/me') {
         return Promise.resolve({ data: { data: { user: signedInUser } } });
       }
-      if (path === '/api/clients') {
+      if (path === '/api/v1/monitors') {
         window.dispatchEvent(new Event(AUTH_UNAUTHORIZED_EVENT));
         return Promise.reject({ response: { status: 401 } });
       }
@@ -65,19 +63,19 @@ describe('authentication routing after unauthorized responses', () => {
 
     render(<AuthRoutes />);
 
-    await waitFor(() => expect(screen.getByText('Login page')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Clients home page')).toBeInTheDocument());
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.queryByText('Clients page')).not.toBeInTheDocument();
-    expect(api.get).toHaveBeenCalledWith('/api/clients');
+    expect(screen.queryByText('Monitors page')).not.toBeInTheDocument();
+    expect(api.get).toHaveBeenCalledWith('/api/v1/monitors');
   });
 
-  it('does not redirect from login when auth session validation fails', async () => {
+  it('keeps signed-out visitors on the home page when session validation fails', async () => {
     api.get.mockRejectedValue({ response: { status: 401 } });
 
-    render(<AuthRoutes initialPath="/login" />);
+    render(<AuthRoutes initialPath="/clients" />);
 
-    await waitFor(() => expect(screen.getByText('Login page')).toBeInTheDocument());
-    expect(screen.queryByText('Clients page')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Clients home page')).toBeInTheDocument());
+    expect(screen.queryByText('Monitors page')).not.toBeInTheDocument();
   });
 
   it('redirects an authenticated login visit to clients once', async () => {

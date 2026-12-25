@@ -1,0 +1,230 @@
+/* Status page settings on the client detail page */
+.status-page-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  gap: 2rem;
+  align-items: start;
+  margin-top: 2.5rem;
+  padding: clamp(1.25rem, 3vw, 2rem);
+  border: 1px solid var(--dh-border);
+  border-radius: 20px;
+  background: var(--dh-surface-2);
+}
+
+.status-page-settings h2 {
+  font-family: var(--dh-font-display);
+  font-size: 1.6rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+
+.status-settings-description {
+  margin: 0.4rem 0 0;
+  color: var(--dh-ink);
+  font-size: 0.9rem;
+  opacity: 0.78;
+}
+
+.status-settings-form {
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+}
+
+.status-settings-field {
+  display: grid;
+  gap: 0.4rem;
+  color: var(--dh-ink);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.status-settings-field input {
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.7rem 1rem;
+  border: 1px solid rgba(3, 18, 17, 0.45);
+  border-radius: 12px;
+  color: var(--dh-ink);
+  background: var(--dh-surface);
+  font-size: 1rem;
+  font-weight: 400;
+}
+
+.status-settings-field input:focus-visible {
+  outline: 2px solid var(--dh-accent-text);
+  outline-offset: 2px;
+}
+
+.status-settings-field input[type="color"] {
+  width: 4.5rem;
+  padding: 0.25rem;
+  cursor: pointer;
+}
+
+.status-slug-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.status-slug-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.status-slug-row .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.status-slug-message,
+.status-settings-message {
+  margin: 0;
+  color: var(--dh-ink);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.status-slug-message:empty {
+  display: none;
+}
+
+.status-slug-message.is-error,
+.status-settings-message.is-error {
+  color: var(--dh-down-text, #B93A15);
+}
+
+.status-slug-message.is-success,
+.status-settings-message.is-success {
+  color: var(--dh-up-text, #0A7656);
+}
+
+.status-publish-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 12px;
+  background: var(--dh-surface);
+  font-size: 0.95rem;
+  font-weight: 550;
+}
+
+.status-publish-toggle {
+  position: relative;
+  flex: none;
+  width: 2.9rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 1px solid rgba(3, 18, 17, 0.45);
+  border-radius: 999px;
+  background: var(--dh-surface-3, #EEEADB);
+  cursor: pointer;
+  transition: background-color 200ms cubic-bezier(.22, 1, .36, 1), border-color 200ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.status-publish-toggle::after {
+  position: absolute;
+  top: 0.2rem;
+  left: 0.22rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 50%;
+  background: var(--dh-ink);
+  content: "";
+  transition: transform 200ms cubic-bezier(.22, 1, .36, 1), background-color 200ms cubic-bezier(.22, 1, .36, 1);
+}
+
+.status-publish-toggle[aria-checked="true"] {
+  border-color: var(--dh-accent-text);
+  background: var(--dh-accent-text);
+}
+
+.status-publish-toggle[aria-checked="true"]::after {
+  background: var(--dh-surface-2);
+  transform: translateX(1.28rem);
+}
+
+.status-publish-toggle:focus-visible {
+  outline: 2px solid var(--dh-accent-text);
+  outline-offset: 3px;
+}
+
+.status-settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.status-live-preview {
+  padding: 1.25rem;
+  border: 1px solid var(--dh-border);
+  border-radius: 16px;
+  background: var(--dh-surface);
+}
+
+.status-live-preview h3 {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.status-live-preview-card {
+  display: grid;
+  gap: 0.4rem;
+  padding: 1rem;
+  border: 1px solid var(--dh-border);
+  border-top: 4px solid var(--status-accent, var(--dh-accent));
+  border-radius: 12px;
+  background: var(--dh-surface-2);
+}
+
+.status-live-preview-card strong {
+  font-family: var(--dh-font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.status-live-preview-card span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.status-live-preview-card span::before {
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--dh-up);
+  content: "";
+}
+
+.status-live-preview .status-settings-description {
+  margin-top: 0.85rem;
+  font-family: var(--dh-font-mono);
+  font-size: 0.8rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .status-page-settings {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .status-slug-row {
+    flex-direction: column;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-publish-toggle,
+  .status-publish-toggle::after {
+    transition: none;
+  }
+}

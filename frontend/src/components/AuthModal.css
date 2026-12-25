@@ -1,0 +1,176 @@
+.auth-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal, 1000);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(3, 18, 17, 0.5);
+  animation: auth-modal-fade-in 150ms ease-out;
+}
+
+.auth-modal {
+  width: min(100%, 26rem);
+  overflow: hidden;
+  border: 1px solid var(--dh-border, #D9D4BF);
+  border-radius: 20px;
+  color: var(--dh-ink, #031211);
+  background: var(--dh-surface-2, #F4F1E6);
+  font-family: var(--dh-font-body, 'Inter Variable', Inter, system-ui, sans-serif);
+  box-shadow: 0 20px 48px rgba(3, 18, 17, 0.18);
+  animation: auth-modal-scale-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-modal__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem 0.75rem;
+}
+
+.auth-modal__title {
+  margin: 0;
+  color: var(--dh-ink, #031211);
+  font-family: var(--dh-font-display, 'Fraunces Variable', Georgia, serif);
+  font-size: 1.5rem;
+  font-weight: 450;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.auth-modal__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  color: var(--dh-ink, #031211);
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: background-color 150ms ease, opacity 150ms ease;
+}
+
+.auth-modal__close:hover {
+  background: var(--dh-surface, #E8E4D3);
+  opacity: 1;
+}
+
+.auth-modal__close:focus-visible {
+  outline: 2px solid var(--dh-accent-text, #00717A);
+  outline-offset: 2px;
+}
+
+.auth-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+  padding: 0.25rem 1.5rem 1.25rem;
+}
+
+.auth-modal__message {
+  margin: 0;
+  color: var(--dh-ink, #031211);
+  font-size: 0.95rem;
+  line-height: 1.55;
+  opacity: 0.82;
+}
+
+.auth-modal__google-btn {
+  display: inline-flex;
+  width: 100%;
+  min-height: 2.9rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid var(--dh-ink, #031211);
+  border-radius: 999px;
+  color: var(--dh-ink, #031211);
+  background: var(--dh-surface-2, #F4F1E6);
+  font-size: 0.95rem;
+  font-weight: 550;
+  line-height: 1.2;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 200ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.auth-modal__google-btn:hover {
+  background: var(--dh-surface, #E8E4D3);
+  border-color: var(--dh-accent-text, #00717A);
+  transform: translateY(-1px);
+}
+
+.auth-modal__google-btn:focus-visible {
+  outline: 2px solid var(--dh-accent-text, #00717A);
+  outline-offset: 3px;
+}
+
+.auth-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.85rem 1.5rem 1.25rem;
+  border-top: 1px solid var(--dh-border, #D9D4BF);
+}
+
+.auth-modal__cancel-btn {
+  display: inline-flex;
+  min-height: 2.4rem;
+  align-items: center;
+  justify-content: center;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid var(--dh-border, #D9D4BF);
+  border-radius: 999px;
+  color: var(--dh-ink, #031211);
+  background: transparent;
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease;
+}
+
+.auth-modal__cancel-btn:hover {
+  border-color: var(--dh-accent-text, #00717A);
+  background: var(--dh-surface, #E8E4D3);
+}
+
+.auth-modal__cancel-btn:focus-visible {
+  outline: 2px solid var(--dh-accent-text, #00717A);
+  outline-offset: 2px;
+}
+
+@keyframes auth-modal-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes auth-modal-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-modal-backdrop,
+  .auth-modal,
+  .auth-modal__google-btn,
+  .auth-modal__cancel-btn {
+    animation: none;
+    transition: none;
+  }
+}

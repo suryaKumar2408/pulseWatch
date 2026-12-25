@@ -8,8 +8,8 @@
  *  - Maintains consecutive success and failure counters.
  *  - Enforces threshold rules (3 failures to mark DOWN; 1 success to recover).
  *  - Deduplicates state transitions (no repeated transitions while already DOWN or UP).
- *  - Ensures atomic, concurrency-safe persistence using database row-level locking
- *    and out-of-order check detection.
+ *  - Ensures atomic, concurrency-safe persistence using ReadCommitted transactions
+ *    with per-monitor SELECT ... FOR UPDATE row locking and out-of-order check detection.
  */
 
 const { getDb } = require('./db');
@@ -171,8 +171,10 @@ function computeNextState(currentState = {}, checkResult = {}, options = {}) {
  * Atomically updates monitor health state and records the check result in PostgreSQL.
  *
  * Concurrency & duplicate safety:
- *  - Uses an interactive transaction (`$transaction`).
- *  - Uses a serializable transaction to prevent concurrent checks from overwriting newer state.
+ *  - Uses an interactive transaction (`$transaction`) with `ReadCommitted` isolation.
+ *  - Acquires a per-monitor row lock (`SELECT id FROM "Monitor" WHERE id = $1 FOR UPDATE`)
+ *    before reading/writing so concurrent checks wait instead of aborting with P2034
+ *    and avoid FK lock-upgrade deadlocks between `CheckResult` and `Monitor`.
  *  - Detects out-of-order checks (`checkedAt < monitor.lastCheckedAt`) and stores the
  *    telemetry without overwriting the monitor's newer state.
  *
@@ -195,7 +197,15 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
   const dbClient = options.db ?? getDb();
 
   return dbClient.$transaction(async (tx) => {
-    // 1. Fetch current monitor state
+    // 0. Lock the monitor row first (ReadCommitted + FOR UPDATE):
+    //    - Serializes concurrent checks for the same monitor without SSI P2034 aborts.
+    //    - Prevents FK lock-upgrade deadlocks when CheckResult is inserted before Monitor.update.
+    //    - Avoids cross-monitor predicate-lock conflicts on MaintenanceWindow / Incident queries.
+    if (typeof tx.$queryRaw === 'function') {
+      await tx.$queryRaw`SELECT id FROM "Monitor" WHERE id = ${monitorId} FOR UPDATE`;
+    }
+
+    // 1. Fetch latest committed monitor state while holding the row lock
     const monitor = await tx.monitor.findUnique({
       where: { id: monitorId },
     });
@@ -473,7 +483,7 @@ async function processCheckResult(monitorId, checkResult, options = {}) {
       maintenanceWindows,
       maintenanceOutage,
     };
-  }, { isolationLevel: 'Serializable' });
+  }, { isolationLevel: 'ReadCommitted', maxWait: 5000, timeout: 10_000 });
 }
 
 module.exports = {

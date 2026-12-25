@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import { BRAND } from '../config/brand.js';
-import { LANDING_CONTENT, PRICING } from '../content/landing.js';
+import { LANDING_CONTENT } from '../content/landing.js';
 import { useAuth } from '../hooks/useAuth';
 import {
   Button,
@@ -24,6 +24,7 @@ import {
   usePrefersReducedMotion,
 } from '../components/dh/hooks.js';
 import { navigateWithLandingTransition } from './routeTransitions.js';
+import HeroMonitorLoop from '../components/HeroMonitorLoop.jsx';
 import '../styles/dh-theme.css';
 import '../styles/dh-fonts.css';
 import '../components/water/water.css';
@@ -264,10 +265,13 @@ function Header() {
           ))}
         </nav>
         <div className="dh-header-actions">
+          {/* AUTH_PAGES_DISABLED: temporarily hide standalone Login button
           <LandingRouteLink className="dh-login-link" to="/login">
             {LANDING_CONTENT.navigation.login}
           </LandingRouteLink>
-          <Button as={LandingRouteLink} to="/register">
+          */}
+          {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
+          <Button as={LandingRouteLink} to="/clients">
             {LANDING_CONTENT.navigation.start}
           </Button>
         </div>
@@ -276,11 +280,34 @@ function Header() {
   );
 }
 
-function Heartbeat() {
+function HeroHeading({ lines, accentWord, className = '', id }) {
+  const fullText = lines.join(' ');
+  const accentIndex = accentWord ? fullText.indexOf(accentWord) : -1;
+  const beforeAccent = accentIndex < 0 ? fullText : fullText.slice(0, accentIndex).trimEnd();
+  const accent = accentIndex < 0 ? '' : fullText.slice(accentIndex, accentIndex + accentWord.length);
+  const afterAccent = accentIndex < 0 ? '' : fullText.slice(accentIndex + accentWord.length);
+  const lastSpaceIndex = beforeAccent.lastIndexOf(' ');
+  const lineOne = lastSpaceIndex < 0 ? beforeAccent : beforeAccent.slice(0, lastSpaceIndex);
+  const lineTwoLead = lastSpaceIndex < 0 ? '' : beforeAccent.slice(lastSpaceIndex + 1);
+
   return (
-    <svg className="dh-heartbeat" viewBox="0 0 160 32" fill="none" aria-hidden="true">
-      <path d="M1 17h36l9-10 12 20 12-15 9 5h80" />
-    </svg>
+    <h1
+      id={id}
+      className={`dh-heading dh-line-heading${className ? ` ${className}` : ''}`}
+      aria-label={fullText}
+    >
+      <span className="dh-heading-line">
+        <span className="dh-heading-line__inner">{lineOne}</span>
+      </span>
+      <span className="dh-heading-line">
+        <span className="dh-heading-line__inner">
+          {lineTwoLead}
+          {'\u00A0'}
+          <em>{accent}</em>
+          {afterAccent}
+        </span>
+      </span>
+    </h1>
   );
 }
 
@@ -320,8 +347,7 @@ function Hero({ heroVisualRef, prefersReducedMotion, isCoarsePointer }) {
           <p className="dh-hero-eyebrow">
             {content.eyebrow}
           </p>
-          <HeadingLines
-            as="h1"
+          <HeroHeading
             id="hero-title"
             className="dh-hero-heading"
             lines={content.headlineLines}
@@ -329,7 +355,8 @@ function Hero({ heroVisualRef, prefersReducedMotion, isCoarsePointer }) {
           />
           <p className="dh-hero-description">{content.description}</p>
           <div className="dh-hero-actions">
-            <Button as={LandingRouteLink} to="/register">
+            {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
+            <Button as={LandingRouteLink} to="/clients">
               {content.primaryAction}
               <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
             </Button>
@@ -344,23 +371,11 @@ function Hero({ heroVisualRef, prefersReducedMotion, isCoarsePointer }) {
         <div
           className="dh-hero-visual"
           ref={heroVisualRef}
-          role="group"
-          aria-label={content.clientCard.ariaLabel}
         >
-          <Card className="dh-monitor-card" ref={monitorCardRef}>
-            <div className="dh-monitor-card__heading">
-              <span>{content.clientCard.name}</span>
-              <StatusBadge status="up" label={content.clientCard.status} />
-            </div>
-            <div className="dh-monitor-card__latency">
-              <CountUp
-                value={content.clientCard.responseTime}
-                suffix={content.clientCard.responseSuffix}
-                label={content.clientCard.responseAccessible}
-              />
-            </div>
-            <Heartbeat />
-          </Card>
+          <HeroMonitorLoop
+            prefersReducedMotion={prefersReducedMotion}
+            cardRef={monitorCardRef}
+          />
         </div>
       </Container>
     </Section>
@@ -710,11 +725,6 @@ function ClientStatus() {
 
 function Pricing() {
   const content = LANDING_CONTENT.pricing;
-  const priceFormatter = new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: PRICING.currency,
-    maximumFractionDigits: 0,
-  });
 
   return (
     <Section id="pricing" className="dh-pricing" aria-labelledby="pricing-title">
@@ -727,22 +737,30 @@ function Pricing() {
         />
         <Card className="dh-pricing-card">
           <div className="dh-pricing-card__price">
-            <CountUp
-              value={PRICING.amount}
-              label={`${priceFormatter.format(PRICING.amount)} per ${PRICING.period}`}
-              format={(amount) => priceFormatter.format(amount)}
-            />
-            <span>/ {PRICING.period}</span>
+            <p className="dh-pricing-headline">{content.mainText}</p>
+            <p className="dh-pricing-subtext">{content.subText}</p>
           </div>
-          <ul className="dh-pricing-includes">
-            {content.included.map((line) => (
-              <li key={line}>
-                <Check size={17} strokeWidth={1.5} aria-hidden="true" />
-                <span>{line}</span>
-              </li>
-            ))}
-          </ul>
-          <Button as={LandingRouteLink} to="/register">
+          <div className="dh-pricing-group">
+            <h3 className="dh-pricing-group__label">{content.includedHeading}</h3>
+            <ul className="dh-pricing-includes">
+              {content.included.map((line) => (
+                <li key={line}>
+                  <Check size={17} strokeWidth={1.5} aria-hidden="true" />
+                  <span>{line}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div className="dh-pricing-group dh-pricing-group--muted">
+            <h3 className="dh-pricing-group__label">{content.comingSoonHeading}</h3>
+            <ul className="dh-pricing-coming-soon">
+              {content.comingSoon.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          </div>
+          {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
+          <Button as={LandingRouteLink} to="/clients">
             {content.action}
             <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
           </Button>
@@ -798,17 +816,27 @@ function FAQ() {
 
 function Closing() {
   const content = LANDING_CONTENT.closing;
+  const closingRef = useRef(null);
+  const inView = useInView(closingRef, { threshold: 0.2, once: true });
 
   return (
     <Section className="dh-closing" aria-labelledby="closing-title">
-      <Container className="dh-closing-inner">
-        <HeadingLines
-          id="closing-title"
-          className="dh-section-heading"
-          lines={content.headingLines}
-          accentWord={content.accentWord}
-        />
-        <Button as={LandingRouteLink} to="/register">
+      <Container
+        className="dh-closing-inner"
+        ref={closingRef}
+        data-in-view={inView ? 'true' : 'false'}
+      >
+        <div className="dh-closing-copy">
+          <HeadingLines
+            id="closing-title"
+            className="dh-section-heading"
+            lines={content.headingLines}
+            accentWord={content.accentWord}
+          />
+          <p className="dh-closing-description">{content.description}</p>
+        </div>
+        {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
+        <Button as={LandingRouteLink} to="/clients">
           {content.action}
           <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
         </Button>

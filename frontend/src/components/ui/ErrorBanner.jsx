@@ -20,7 +20,7 @@ export default function ErrorBanner({
         marginBottom: 'var(--space-6)',
         borderRadius: 'var(--radius-lg)',
         background: 'var(--color-down-muted)',
-        border: '1px solid rgba(239, 68, 68, 0.3)',
+        border: '1px solid rgba(228, 87, 46, 0.3)',
         color: 'var(--color-down)',
         fontSize: 'var(--text-sm)',
       }}
@@ -40,7 +40,7 @@ export default function ErrorBanner({
           onClick={onRetry}
           disabled={retrying}
           style={{
-            borderColor: 'rgba(239, 68, 68, 0.4)',
+            borderColor: 'rgba(228, 87, 46, 0.4)',
             color: 'var(--color-down)',
             padding: 'var(--space-1) var(--space-3)',
             fontSize: 'var(--text-xs)',

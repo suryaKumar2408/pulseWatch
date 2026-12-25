@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../lib/api';
 import { BRAND } from '../config/brand.js';
+import '../styles/dh-fonts.css';
 import './StatusPage.css';
+import '../styles/dh-bridge.css';
 
 const STATUS_LABELS = {
   UP: 'All systems operational',
