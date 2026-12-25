@@ -4,6 +4,8 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
   ExternalLink,
   Filter,
   Loader2,
@@ -51,6 +53,30 @@ function formatRelativeTime(dateString) {
   if (diffHour < 24) return `${diffHour}h ago`;
   return past.toLocaleDateString();
 }
+
+function formatDuration(incident) {
+  if (incident.status === 'OPEN') return 'Ongoing';
+  let seconds = incident.durationSeconds;
+  if (seconds == null && incident.startedAt && incident.resolvedAt) {
+    seconds = Math.max(0, Math.round((new Date(incident.resolvedAt) - new Date(incident.startedAt)) / 1000));
+  }
+  if (seconds == null || seconds < 0) return '—';
+  if (seconds < 60) return `${seconds}s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  const remMinutes = minutes % 60;
+  return remMinutes ? `${hours}h ${remMinutes}m` : `${hours}h`;
+}
+
+const CLIENT_TABS = [
+  { id: 'overview', label: 'Overview' },
+  { id: 'status-page', label: 'Status page' },
+  { id: 'maintenance', label: 'Maintenance' },
+  { id: 'settings', label: 'Settings' },
+];
+
+const VALID_CLIENT_TABS = new Set(CLIENT_TABS.map((tab) => tab.id));
 
 function incidentHint(incident) {
   const hint = incident.failureHint ?? incident.cause;
@@ -336,14 +362,37 @@ function AddClientDialog({ onClose, onCreated }) {
 }
 
 function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab');
+  const activeTab = VALID_CLIENT_TABS.has(rawTab) ? rawTab : 'overview';
+
+  const selectTab = useCallback((tabId) => {
+    const next = new URLSearchParams(searchParams);
+    next.set('tab', tabId);
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
+
   const [client, setClient] = useState(null);
   const [monitors, setMonitors] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [statusPage, setStatusPage] = useState(null);
+  const [statusPageVersion, setStatusPageVersion] = useState(0);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
   const [monitorError, setMonitorError] = useState('');
+
+  // Expanded resolved incident IDs (open incidents always show First step)
+  const [expandedIncidentIds, setExpandedIncidentIds] = useState(new Set());
+
+  const toggleIncidentExpanded = (incidentId) => {
+    setExpandedIncidentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(incidentId)) next.delete(incidentId);
+      else next.add(incidentId);
+      return next;
+    });
+  };
 
   // Search & status filter (no enabled filter)
   const [searchQuery, setSearchQuery] = useState('');
@@ -393,6 +442,7 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
     setMonitors(data.monitors);
     setIncidents(data.incidents);
     setStatusPage(data.statusPage);
+    setStatusPageVersion((version) => version + 1);
   }, []);
 
   const loadClient = useCallback(async ({ showSpinner = false } = {}) => {
@@ -543,15 +593,56 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
     .filter((days) => days !== null && days !== undefined);
   const lowestMonitorSsl = monitorSslDays.length ? Math.min(...monitorSslDays) : null;
 
+  const statusPageTabUrl = `/clients/${encodeURIComponent(clientId)}?tab=status-page`;
+
   return (
     <section className="clients-page dh-client-detail" aria-labelledby="client-detail-title">
       <Link className="clients-back-link" to="/clients"><ArrowLeft size={16} /> All clients</Link>
+
       <header className="clients-heading client-detail-heading">
-        <div>
+        <div className="client-detail-heading__info">
           <h1 id="client-detail-title">{client.name}</h1>
-          <p>Monitors, incidents, and client links.</p>
+          <div className="client-status-note">
+            {statusPage?.slug && statusPage.published && (
+              <Link to={`/status/${encodeURIComponent(statusPage.slug)}`} className="client-status-note__link">
+                <ExternalLink size={14} aria-hidden="true" />
+                View status page
+              </Link>
+            )}
+            {statusPage?.slug && !statusPage.published && (
+              <Link
+                to={statusPageTabUrl}
+                className="client-status-note__link"
+                onClick={(event) => {
+                  event.preventDefault();
+                  selectTab('status-page');
+                }}
+              >
+                Status page is not published yet.
+              </Link>
+            )}
+            {!statusPage && (
+              <Link
+                to={statusPageTabUrl}
+                className="client-status-note__link"
+                onClick={(event) => {
+                  event.preventDefault();
+                  selectTab('status-page');
+                }}
+              >
+                No status page set up yet.
+              </Link>
+            )}
+          </div>
         </div>
         <div className="client-detail-actions">
+          <Link
+            to={`/reports?clientId=${encodeURIComponent(clientId)}`}
+            className="btn btn-outline"
+          >
+            <ExternalLink size={15} aria-hidden="true" />
+            Monthly report
+          </Link>
           <button
             type="button"
             className="btn btn-outline"
@@ -568,255 +659,327 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
         </div>
       </header>
 
-      <div className="client-links">
-        {statusPage?.slug && statusPage.published && (
-          <Link to={`/status/${encodeURIComponent(statusPage.slug)}`}>
-            <ExternalLink size={15} aria-hidden="true" />
-            Status page
-          </Link>
-        )}
-        <Link to={`/reports?clientId=${encodeURIComponent(clientId)}`}>
-          <ExternalLink size={15} aria-hidden="true" />
-          Monthly report
-        </Link>
-        {statusPage?.slug && !statusPage.published && <span>Status page is not published yet.</span>}
-        {!statusPage && (
-          <span>
-            No status page set up yet.{' '}
-            <a href="#status-settings-title">Create one below</a>
-          </span>
-        )}
+      <div className="client-tabs" role="tablist" aria-label="Client sections">
+        {CLIENT_TABS.map((tab) => {
+          const isSelected = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              id={`client-tab-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isSelected}
+              aria-controls={`client-panel-${tab.id}`}
+              className={`client-tab-btn${isSelected ? ' is-active' : ''}`}
+              onClick={() => selectTab(tab.id)}
+            >
+              {tab.label}
+            </button>
+          );
+        })}
       </div>
 
-      <dl className="dh-clients-figures dh-detail-figures" aria-label="Summary">
-        <div className="dh-clients-figure">
-          <dt className="dh-clients-figure__label">Monitors</dt>
-          <dd className="dh-clients-figure__value">{monitors.length}</dd>
-        </div>
-        <div className="dh-clients-figure">
-          <dt className="dh-clients-figure__label">Down</dt>
-          <dd className={`dh-clients-figure__value${downMonitorCount > 0 ? ' is-alert' : ''}`}>{downMonitorCount}</dd>
-        </div>
-        <div className="dh-clients-figure">
-          <dt className="dh-clients-figure__label">Open incidents</dt>
-          <dd className={`dh-clients-figure__value${openIncidentCount > 0 ? ' is-alert' : ''}`}>{openIncidentCount}</dd>
-        </div>
-        <div className="dh-clients-figure">
-          <dt className="dh-clients-figure__label">Days until the first SSL expiry</dt>
-          <dd className="dh-clients-figure__value">{lowestMonitorSsl === null ? '—' : lowestMonitorSsl}</dd>
-        </div>
-      </dl>
-
-      <section className="client-detail-section" aria-labelledby="client-monitors-title">
-        <div className="client-section-heading">
-          <h2 id="client-monitors-title">Monitors</h2>
-          <span>{monitors.length}</span>
-        </div>
-
-        {monitorError && (
-          <div className="clients-error" role="alert">
-            <span>{monitorError}</span>
-            <button type="button" className="btn btn-outline" onClick={() => setMonitorError('')}>
-              Dismiss
-            </button>
-          </div>
-        )}
-
-        {monitors.length > 0 && (
-          <div className="client-monitors-toolbar">
-            <div className="input-group client-monitors-search">
-              <span className="input-group-icon">
-                <Search size={15} aria-hidden="true" />
-              </span>
-              <input
-                type="text"
-                className="form-input"
-                aria-label="Search monitors"
-                placeholder="Search by name or URL..."
-                value={searchQuery}
-                onChange={(event) => setSearchQuery(event.target.value)}
-              />
+      {activeTab === 'overview' && (
+        <div
+          id="client-panel-overview"
+          role="tabpanel"
+          aria-labelledby="client-tab-overview"
+          className="client-tab-panel"
+        >
+          <dl className="dh-clients-figures dh-detail-figures" aria-label="Summary">
+            <div className="dh-clients-figure">
+              <dt className="dh-clients-figure__label">Monitors</dt>
+              <dd className="dh-clients-figure__value">{monitors.length}</dd>
             </div>
-
-            <div className="client-monitors-filter">
-              <Filter size={14} aria-hidden="true" />
-              <select
-                className="form-select"
-                aria-label="Filter by status"
-                value={statusFilter}
-                onChange={(event) => setStatusFilter(event.target.value)}
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="UP">UP Only</option>
-                <option value="DEGRADED">DEGRADED Only</option>
-                <option value="DOWN">DOWN Only</option>
-                <option value="UNKNOWN">UNKNOWN Only</option>
-              </select>
+            <div className="dh-clients-figure">
+              <dt className="dh-clients-figure__label">Down</dt>
+              <dd className={`dh-clients-figure__value${downMonitorCount > 0 ? ' is-alert' : ''}`}>{downMonitorCount}</dd>
             </div>
-          </div>
-        )}
+            <div className="dh-clients-figure">
+              <dt className="dh-clients-figure__label">Open incidents</dt>
+              <dd className={`dh-clients-figure__value${openIncidentCount > 0 ? ' is-alert' : ''}`}>{openIncidentCount}</dd>
+            </div>
+            <div className="dh-clients-figure">
+              <dt className="dh-clients-figure__label">Days until the first SSL expiry</dt>
+              <dd className="dh-clients-figure__value">{lowestMonitorSsl === null ? '—' : lowestMonitorSsl}</dd>
+            </div>
+          </dl>
 
-        {monitors.length === 0 ? (
-          <div className="clients-empty compact">
-            <p>No monitors yet. Add one to start checking this client’s website.</p>
-            <button type="button" className="btn btn-primary" onClick={handleAddMonitorClick} disabled={authLoading}>
-              <Plus size={16} aria-hidden="true" /> Add monitor
-            </button>
-          </div>
-        ) : filteredMonitors.length === 0 ? (
-          <div className="clients-empty compact">
-            <p>No monitors match your search or status filter.</p>
-            <button
-              type="button"
-              className="btn btn-outline"
-              onClick={() => {
-                setSearchQuery('');
-                setStatusFilter('ALL');
-              }}
-            >
-              Clear filters
-            </button>
-          </div>
-        ) : (
-          <ul className="client-monitor-list">
-            {filteredMonitors.map((monitor) => {
-              const methodLower = (monitor.method || 'get').toLowerCase();
-              const isToggling = togglingIds.has(monitor.id);
-              const detailPath = `/clients/${encodeURIComponent(clientId)}/monitors/${encodeURIComponent(monitor.id)}`;
-              const sslDays = monitor.certificateInfo?.daysRemaining ?? null;
-              const sslWarn = monitor.certificateInfo?.valid === false || (sslDays !== null && sslDays <= 7);
+          <section className="client-detail-section" aria-labelledby="client-monitors-title">
+            <div className="client-monitors-toolbar">
+              <div className="client-monitors-toolbar__heading">
+                <h2 id="client-monitors-title">Monitors</h2>
+                <span className="client-section-count">{monitors.length}</span>
+              </div>
 
-              return (
-                <li key={monitor.id} data-status={String(monitor.status || 'unknown').toLowerCase()}>
-                  <div className="client-monitor-row__main">
-                    <div className="client-monitor-row__title">
-                      <span className={`badge-method badge-method-${methodLower}`}>
-                        {monitor.method || 'GET'}
-                      </span>
-                      <Link to={detailPath} className="client-monitor-link">
-                        <strong>{monitor.name}</strong>
-                      </Link>
-                    </div>
-                    <a
-                      href={monitor.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="client-monitor-url"
-                    >
-                      <span>{monitor.url}</span>
-                      <ExternalLink size={12} aria-hidden="true" />
-                    </a>
-                    <div className="client-monitor-meta">
-                      {monitor.intervalSeconds != null && (
-                        <span>Every {monitor.intervalSeconds}s</span>
-                      )}
-                      {monitor.timeoutSeconds != null && (
-                        <span>{monitor.timeoutSeconds}s timeout</span>
-                      )}
-                      {monitor.lastCheckedAt && (
-                        <span>{formatRelativeTime(monitor.lastCheckedAt)}</span>
-                      )}
-                      {monitor.lastResponseTimeMs != null && (
-                        <span>{monitor.lastResponseTimeMs} ms</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="client-monitor-row__status">
-                    <StatusBadge status={monitor.status} />
-                    <span className={`client-ssl-days${sslWarn ? ' is-warn' : ''}`}>
-                      SSL · {sslDaysLabel(sslDays)}
+              {monitors.length > 0 && (
+                <div className="client-monitors-toolbar__controls">
+                  <div className="input-group client-monitors-search">
+                    <span className="input-group-icon">
+                      <Search size={15} aria-hidden="true" />
                     </span>
+                    <input
+                      type="text"
+                      className="form-input"
+                      aria-label="Search monitors"
+                      placeholder="Search by name or URL..."
+                      value={searchQuery}
+                      onChange={(event) => setSearchQuery(event.target.value)}
+                    />
                   </div>
 
-                  <div className="client-monitor-row__actions">
-                    <div className="client-monitor-toggle">
-                      <ToggleSwitch
-                        checked={monitor.enabled !== false}
-                        onChange={(nextChecked) => handleToggleEnabled(monitor, nextChecked)}
-                        disabled={isToggling}
-                        ariaLabel={`Toggle ${monitor.name}`}
-                      />
-                      {isToggling && <Loader2 size={14} className="spin" aria-hidden="true" />}
-                    </div>
-
-                    <button
-                      type="button"
-                      className="icon-action-btn"
-                      onClick={() => handleEditMonitorClick(monitor)}
-                      title="Edit monitor"
-                      aria-label={`Edit ${monitor.name}`}
+                  <div className="client-monitors-filter">
+                    <Filter size={14} aria-hidden="true" />
+                    <select
+                      className="form-select"
+                      aria-label="Filter by status"
+                      value={statusFilter}
+                      onChange={(event) => setStatusFilter(event.target.value)}
                     >
-                      <Pencil size={15} aria-hidden="true" />
-                    </button>
-
-                    <button
-                      type="button"
-                      className="icon-action-btn btn-danger"
-                      onClick={() => setMonitorToDelete(monitor)}
-                      title="Delete monitor"
-                      aria-label={`Delete ${monitor.name}`}
-                    >
-                      <Trash2 size={15} aria-hidden="true" />
-                    </button>
+                      <option value="ALL">All Statuses</option>
+                      <option value="UP">UP Only</option>
+                      <option value="DEGRADED">DEGRADED Only</option>
+                      <option value="DOWN">DOWN Only</option>
+                      <option value="UNKNOWN">UNKNOWN Only</option>
+                    </select>
                   </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+                </div>
+              )}
+            </div>
 
-      <section className="client-detail-section" aria-labelledby="client-incidents-title">
-        <div className="client-section-heading">
-          <h2 id="client-incidents-title">Recent incidents</h2>
-          <Link to="/incidents">View alerts</Link>
-        </div>
-        {incidents.length ? (
-          <ul className="client-incident-list">
-            {incidents.map((incident) => {
-              const hint = incidentHint(incident);
-              return (
-                <li key={incident.id} data-status={incident.status === 'OPEN' ? 'down' : 'up'}>
-                  <div>
-                    <strong>{hint.summary}</strong>
-                    <span>{incident.monitor?.name || monitors.find((monitor) => monitor.id === incident.monitorId)?.name || 'Monitor'} · {new Date(incident.startedAt).toLocaleString()}</span>
-                    {hint.firstSteps && <span className="client-incident-step">First step: {hint.firstSteps}</span>}
-                  </div>
-                  <StatusBadge status={incident.status === 'OPEN' ? 'DOWN' : 'UP'} label={incident.status === 'OPEN' ? 'Open' : 'Resolved'} />
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="client-no-incidents">No recent incidents. Alerts will appear here if a monitor needs attention.</p>
-        )}
-      </section>
+            {monitorError && (
+              <div className="clients-error" role="alert">
+                <span>{monitorError}</span>
+                <button type="button" className="btn btn-outline" onClick={() => setMonitorError('')}>
+                  Dismiss
+                </button>
+              </div>
+            )}
 
-      <StatusPageSettings
-        key={clientId}
-        clientId={clientId}
-        clientName={client.name}
-        statusPage={statusPage}
-        onSaved={setStatusPage}
-      />
-      <ClientMaintenance clientId={clientId} />
+            {monitors.length === 0 ? (
+              <div className="clients-empty compact">
+                <p>No monitors yet. Add one to start checking this client’s website.</p>
+                <button type="button" className="btn btn-primary" onClick={handleAddMonitorClick} disabled={authLoading}>
+                  <Plus size={16} aria-hidden="true" /> Add monitor
+                </button>
+              </div>
+            ) : filteredMonitors.length === 0 ? (
+              <div className="clients-empty compact">
+                <p>No monitors match your search or status filter.</p>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setStatusFilter('ALL');
+                  }}
+                >
+                  Clear filters
+                </button>
+              </div>
+            ) : (
+              <ul className="client-monitor-list">
+                {filteredMonitors.map((monitor) => {
+                  const methodLower = (monitor.method || 'get').toLowerCase();
+                  const isToggling = togglingIds.has(monitor.id);
+                  const detailPath = `/clients/${encodeURIComponent(clientId)}/monitors/${encodeURIComponent(monitor.id)}`;
+                  const sslDays = monitor.certificateInfo?.daysRemaining ?? null;
+                  const sslWarn = monitor.certificateInfo?.valid === false || (sslDays !== null && sslDays <= 7);
 
-      <section className="client-detail-section client-danger-zone" aria-labelledby="client-danger-title">
-        <div className="client-section-heading">
-          <h2 id="client-danger-title">Delete client</h2>
+                  return (
+                    <li key={monitor.id} data-status={String(monitor.status || 'unknown').toLowerCase()}>
+                      <div className="client-monitor-row__main">
+                        <div className="client-monitor-row__title">
+                          <span className={`badge-method badge-method-${methodLower}`}>
+                            {monitor.method || 'GET'}
+                          </span>
+                          <Link to={detailPath} className="client-monitor-link">
+                            <strong>{monitor.name}</strong>
+                          </Link>
+                        </div>
+                        <a
+                          href={monitor.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="client-monitor-url"
+                        >
+                          <span>{monitor.url}</span>
+                          <ExternalLink size={12} aria-hidden="true" />
+                        </a>
+                        <div className="client-monitor-meta">
+                          {monitor.intervalSeconds != null && (
+                            <span>Every {monitor.intervalSeconds}s</span>
+                          )}
+                          {monitor.timeoutSeconds != null && (
+                            <span>{monitor.timeoutSeconds}s timeout</span>
+                          )}
+                          {monitor.lastCheckedAt && (
+                            <span>{formatRelativeTime(monitor.lastCheckedAt)}</span>
+                          )}
+                          {monitor.lastResponseTimeMs != null && (
+                            <span>{monitor.lastResponseTimeMs} ms</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="client-monitor-row__status">
+                        <StatusBadge status={monitor.status} />
+                        <span className={`client-ssl-days${sslWarn ? ' is-warn' : ''}`}>
+                          SSL · {sslDaysLabel(sslDays)}
+                        </span>
+                      </div>
+
+                      <div className="client-monitor-row__actions">
+                        <div className="client-monitor-toggle">
+                          <ToggleSwitch
+                            checked={monitor.enabled !== false}
+                            onChange={(nextChecked) => handleToggleEnabled(monitor, nextChecked)}
+                            disabled={isToggling}
+                            ariaLabel={`Toggle ${monitor.name}`}
+                          />
+                          {isToggling && <Loader2 size={14} className="spin" aria-hidden="true" />}
+                        </div>
+
+                        <button
+                          type="button"
+                          className="icon-action-btn"
+                          onClick={() => handleEditMonitorClick(monitor)}
+                          title="Edit monitor"
+                          aria-label={`Edit ${monitor.name}`}
+                        >
+                          <Pencil size={15} aria-hidden="true" />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="icon-action-btn btn-danger"
+                          onClick={() => setMonitorToDelete(monitor)}
+                          title="Delete monitor"
+                          aria-label={`Delete ${monitor.name}`}
+                        >
+                          <Trash2 size={15} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="client-detail-section" aria-labelledby="client-incidents-title">
+            <div className="client-section-heading">
+              <h2 id="client-incidents-title">Recent incidents</h2>
+              <Link to="/incidents">View alerts</Link>
+            </div>
+            {incidents.length ? (
+              <ul className="client-incident-list">
+                {incidents.map((incident) => {
+                  const hint = incidentHint(incident);
+                  const isOpen = incident.status === 'OPEN';
+                  const isExpanded = expandedIncidentIds.has(incident.id);
+                  const canExpand = !isOpen && Boolean(hint.firstSteps);
+                  const showFirstStep = Boolean(hint.firstSteps) && (isOpen || isExpanded);
+                  const monitorName = incident.monitor?.name
+                    || monitors.find((monitor) => monitor.id === incident.monitorId)?.name
+                    || 'Monitor';
+
+                  return (
+                    <li key={incident.id} data-status={isOpen ? 'down' : 'up'}>
+                      <div className="client-incident-row">
+                        <div className="client-incident-row__monitor">
+                          {canExpand && (
+                            <button
+                              type="button"
+                              className="client-incident-expand"
+                              onClick={() => toggleIncidentExpanded(incident.id)}
+                              aria-expanded={isExpanded}
+                              aria-label={`${isExpanded ? 'Collapse' : 'Expand'} incident for ${monitorName}`}
+                            >
+                              {isExpanded
+                                ? <ChevronDown size={14} aria-hidden="true" />
+                                : <ChevronRight size={14} aria-hidden="true" />}
+                            </button>
+                          )}
+                          <strong>{monitorName}</strong>
+                        </div>
+                        <span className="client-incident-row__cause">{hint.summary}</span>
+                        <span className="client-incident-row__time">
+                          {new Date(incident.startedAt).toLocaleString()}
+                        </span>
+                        <span className="client-incident-row__duration">
+                          {formatDuration(incident)}
+                        </span>
+                        <div className="client-incident-row__status">
+                          <StatusBadge status={isOpen ? 'DOWN' : 'UP'} label={isOpen ? 'Open' : 'Resolved'} />
+                        </div>
+                      </div>
+                      {showFirstStep && (
+                        <p className="client-incident-step">First step: {hint.firstSteps}</p>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="client-no-incidents">No recent incidents. Alerts will appear here if a monitor needs attention.</p>
+            )}
+          </section>
         </div>
-        <div className="client-danger-card">
-          <p>
-            Deleting {client.name} also deletes its {monitors.length === 1 ? '1 monitor' : `${monitors.length} monitors`},
-            their incident history, the status page and maintenance windows. This cannot be undone.
-          </p>
-          {deleteError && <p className="client-danger-error" role="alert">{deleteError}</p>}
-          <button type="button" className="btn btn-danger" onClick={() => setDeleteOpen(true)}>
-            Delete client
-          </button>
+      )}
+
+      {activeTab === 'status-page' && (
+        <div
+          id="client-panel-status-page"
+          role="tabpanel"
+          aria-labelledby="client-tab-status-page"
+          className="client-tab-panel"
+        >
+          <StatusPageSettings
+            key={`${clientId}:${statusPageVersion}`}
+            clientId={clientId}
+            clientName={client.name}
+            statusPage={statusPage}
+            onSaved={setStatusPage}
+          />
         </div>
-      </section>
+      )}
+
+      {activeTab === 'maintenance' && (
+        <div
+          id="client-panel-maintenance"
+          role="tabpanel"
+          aria-labelledby="client-tab-maintenance"
+          className="client-tab-panel"
+        >
+          <ClientMaintenance clientId={clientId} />
+        </div>
+      )}
+
+      {activeTab === 'settings' && (
+        <div
+          id="client-panel-settings"
+          role="tabpanel"
+          aria-labelledby="client-tab-settings"
+          className="client-tab-panel"
+        >
+          <section className="client-detail-section client-danger-zone" aria-labelledby="client-danger-title">
+            <div className="client-section-heading">
+              <h2 id="client-danger-title">Delete client</h2>
+            </div>
+            <div className="client-danger-card">
+              <p>
+                Deleting {client.name} also deletes its {monitors.length === 1 ? '1 monitor' : `${monitors.length} monitors`},
+                their incident history, the status page and maintenance windows. This cannot be undone.
+              </p>
+              {deleteError && <p className="client-danger-error" role="alert">{deleteError}</p>}
+              <button type="button" className="btn btn-danger" onClick={() => setDeleteOpen(true)}>
+                Delete client
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <ConfirmModal
         isOpen={deleteOpen}

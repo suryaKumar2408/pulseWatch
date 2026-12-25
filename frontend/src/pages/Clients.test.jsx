@@ -273,7 +273,7 @@ describe('Clients', () => {
     expect(screen.getByText('Up')).toBeInTheDocument();
     expect(screen.getByText('SSL · 8 days')).toBeInTheDocument();
     expect(screen.getByText('The service is temporarily unavailable.')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Status page' })).toHaveAttribute('href', '/status/acme-status');
+    expect(screen.getByRole('link', { name: 'View status page' })).toHaveAttribute('href', '/status/acme-status');
     expect(screen.getByRole('link', { name: 'Monthly report' })).toHaveAttribute(
       'href',
       '/reports?clientId=client-1',

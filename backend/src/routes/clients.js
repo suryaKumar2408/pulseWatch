@@ -176,6 +176,7 @@ router.get(
     if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
     const statusPage = await req.db.statusPage.findFirst({ where: { clientId: client.id } });
     if (!statusPage) throw createError('Status page not found', 404, 'NOT_FOUND');
+    res.set('Cache-Control', 'no-store');
     return res.json({ data: statusPage });
   },
 );

@@ -81,7 +81,7 @@ function renderClientDetail(statusPage = null) {
   });
 
   return render(
-    <MemoryRouter initialEntries={['/clients/client-1']}>
+    <MemoryRouter initialEntries={['/clients/client-1?tab=status-page']}>
       <Routes>
         <Route path="/clients/:id" element={<Clients />} />
       </Routes>
@@ -346,5 +346,84 @@ describe('client status page settings', () => {
         expect.objectContaining({ title: 'Updated Acme status' }),
       );
     });
+  });
+
+  it('persists published status, title, slug, accent color, and support email across reload and updates header immediately', async () => {
+    let persistedPage = {
+      id: 'status-1',
+      slug: 'acme-status',
+      title: 'Acme status',
+      accentColor: '#00717A',
+      supportEmail: null,
+      published: false,
+      updatedAt: '2026-12-25T10:00:00.000Z',
+    };
+
+    api.get.mockImplementation((path) => {
+      if (path === '/api/clients/client-1') return Promise.resolve({ data: { data: client } });
+      if (path === '/api/v1/monitors' || path === '/api/v1/incidents') {
+        return Promise.resolve({ data: { data: [] } });
+      }
+      if (path === '/api/clients/client-1/maintenance-windows') {
+        return Promise.resolve({ data: { data: [] } });
+      }
+      if (path === '/api/clients/client-1/status-page') {
+        return Promise.resolve({ data: { data: { ...persistedPage } } });
+      }
+      return Promise.reject(new Error(`Unexpected API request: ${path}`));
+    });
+    api.patch.mockImplementation((_path, payload) => {
+      persistedPage = {
+        ...persistedPage,
+        ...payload,
+        updatedAt: '2026-12-25T10:05:00.000Z',
+      };
+      return Promise.resolve({ data: { data: { ...persistedPage } } });
+    });
+
+    const firstRender = render(
+      <MemoryRouter initialEntries={['/clients/client-1?tab=status-page']}>
+        <Routes>
+          <Route path="/clients/:id" element={<Clients />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('link', { name: 'Status page is not published yet.' })).toBeInTheDocument();
+    const toggle = screen.getByRole('switch', { name: 'Publish status page' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+
+    fireEvent.change(screen.getByLabelText('Status page title'), { target: { value: 'Acme Live Status' } });
+    fireEvent.change(screen.getByLabelText('Status page slug'), { target: { value: 'acme-live' } });
+    fireEvent.change(screen.getByLabelText('Support email'), { target: { value: 'ops@acme.test' } });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Status page settings saved.');
+    expect(api.patch).toHaveBeenCalledWith('/api/clients/client-1/status-page', {
+      slug: 'acme-live',
+      title: 'Acme Live Status',
+      accentColor: '#00717A',
+      supportEmail: 'ops@acme.test',
+      published: true,
+    });
+    expect(screen.getByRole('link', { name: 'View status page' })).toHaveAttribute('href', '/status/acme-live');
+
+    // Simulate a full page reload (unmount and mount fresh)
+    firstRender.unmount();
+    render(
+      <MemoryRouter initialEntries={['/clients/client-1?tab=status-page']}>
+        <Routes>
+          <Route path="/clients/:id" element={<Clients />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByRole('link', { name: 'View status page' })).toHaveAttribute('href', '/status/acme-live');
+    expect(screen.getByRole('switch', { name: 'Publish status page' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByLabelText('Status page title')).toHaveValue('Acme Live Status');
+    expect(screen.getByLabelText('Status page slug')).toHaveValue('acme-live');
+    expect(screen.getByLabelText('Support email')).toHaveValue('ops@acme.test');
   });
 });

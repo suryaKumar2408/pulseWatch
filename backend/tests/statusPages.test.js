@@ -181,6 +181,49 @@ describe('/api/clients/:id/status-page', () => {
       workspaceId: WORKSPACE_ID,
     });
   });
+
+  it('persists published=true on PATCH and serves GET with Cache-Control: no-store', async () => {
+    const clientId = 'client-status';
+    let row = {
+      id: 'page-1',
+      clientId,
+      workspaceId: WORKSPACE_ID,
+      slug: 'acme-status',
+      title: 'Acme status',
+      accentColor: '#00717A',
+      supportEmail: null,
+      published: false,
+    };
+    db.client.findFirst.mockResolvedValue({ id: clientId, workspaceId: WORKSPACE_ID });
+    db.statusPage.findFirst.mockImplementation(async () => ({ ...row }));
+    db.statusPage.update.mockImplementation(async ({ data }) => {
+      row = { ...row, ...data };
+      return { ...row };
+    });
+
+    const patch = await asUser('patch', `/api/clients/${clientId}/status-page`).send({
+      slug: 'acme-status',
+      title: 'Acme Live',
+      accentColor: '#00717A',
+      supportEmail: 'OPS@ACME.TEST',
+      published: true,
+    });
+    const reloaded = await asUser('get', `/api/clients/${clientId}/status-page`);
+
+    expect(patch.status).toBe(200);
+    expect(patch.body.data).toMatchObject({
+      title: 'Acme Live',
+      supportEmail: 'ops@acme.test',
+      published: true,
+    });
+    expect(reloaded.status).toBe(200);
+    expect(reloaded.headers['cache-control']).toBe('no-store');
+    expect(reloaded.body.data).toMatchObject({
+      title: 'Acme Live',
+      supportEmail: 'ops@acme.test',
+      published: true,
+    });
+  });
 });
 
 describe('GET /api/public/status/:slug', () => {

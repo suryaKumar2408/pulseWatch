@@ -30,7 +30,7 @@ export default function StatusPageSettings({ clientId, clientName, statusPage, o
   const [title, setTitle] = useState(statusPage?.title || `${clientName} status`);
   const [accentColor, setAccentColor] = useState(statusPage?.accentColor || '#00717A');
   const [supportEmail, setSupportEmail] = useState(statusPage?.supportEmail || '');
-  const [published, setPublished] = useState(statusPage?.published || false);
+  const [published, setPublished] = useState(Boolean(statusPage?.published));
   const [slugMessage, setSlugMessage] = useState('');
   const [slugMessageType, setSlugMessageType] = useState('');
   const [checkingSlug, setCheckingSlug] = useState(false);
@@ -98,8 +98,16 @@ export default function StatusPageSettings({ clientId, clientName, statusPage, o
       const response = savedPage
         ? await api.patch(path, payload)
         : await api.post(path, payload);
-      setSavedPage(response.data.data);
-      onSaved(response.data.data);
+      const saved = response.data.data;
+      setSavedPage(saved);
+      if (saved) {
+        setSlug(saved.slug || defaultSlug(clientName));
+        setTitle(saved.title || `${clientName} status`);
+        setAccentColor(saved.accentColor || '#00717A');
+        setSupportEmail(saved.supportEmail || '');
+        setPublished(Boolean(saved.published));
+      }
+      onSaved(saved);
       setSaveMessage('Status page settings saved.');
     } catch (requestError) {
       setSaveError(errorMessage(requestError));
