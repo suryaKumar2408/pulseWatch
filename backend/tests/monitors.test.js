@@ -39,9 +39,12 @@ function makeToken(userId = USER_ID) {
 
 const AUTH_HEADER = `Bearer ${makeToken()}`;
 
+const CLIENT_ID = 'client-001';
+
 const MONITOR_FIXTURE = {
   id:                   'monitor-001',
   workspaceId:          'personal_user-abc-001',
+  clientId:             CLIENT_ID,
   userId:               USER_ID,
   name:                 'My API',
   url:                  'https://example.com/health',
@@ -67,6 +70,7 @@ describe('POST /api/v1/monitors', () => {
 
   beforeEach(() => {
     mockDb = createMockDb();
+    mockDb.client.findFirst.mockResolvedValue({ id: CLIENT_ID });
     getDb.mockReturnValue(mockDb);
     validateUrlSsrf.mockResolvedValue({ safe: true });
     app = createApp();
@@ -81,11 +85,45 @@ describe('POST /api/v1/monitors', () => {
       .send({
         name: 'My API',
         url:  'https://example.com/health',
+        clientId: CLIENT_ID,
       });
 
     expect(res.status).toBe(201);
     expect(res.body.data.id).toBe(MONITOR_FIXTURE.id);
     expect(res.body.data.userId).toBe(USER_ID);
+    expect(mockDb.client.create).not.toHaveBeenCalled();
+  });
+
+  it('requires clientId and never auto-creates Default client', async () => {
+    const res = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Orphan API',
+        url: 'https://example.com/health',
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+    expect(mockDb.client.create).not.toHaveBeenCalled();
+    expect(mockDb.monitor.create).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 when clientId does not exist in the workspace', async () => {
+    mockDb.client.findFirst.mockResolvedValue(null);
+
+    const res = await request(app)
+      .post('/api/v1/monitors')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        name: 'Missing client API',
+        url: 'https://example.com/health',
+        clientId: 'missing-client',
+      });
+
+    expect(res.status).toBe(404);
+    expect(mockDb.client.create).not.toHaveBeenCalled();
+    expect(mockDb.monitor.create).not.toHaveBeenCalled();
   });
 
   it('sets the userId from the authenticated user, not from the request body', async () => {
@@ -96,7 +134,7 @@ describe('POST /api/v1/monitors', () => {
     await request(app)
       .post('/api/v1/monitors')
       .set('Authorization', AUTH_HEADER)
-      .send({ name: 'My API', url: 'https://example.com' });
+      .send({ name: 'My API', url: 'https://example.com', clientId: CLIENT_ID });
 
     const [callArg] = mockDb.monitor.create.mock.calls[0];
     expect(callArg.data.userId).toBe(USER_ID);
@@ -114,6 +152,7 @@ describe('POST /api/v1/monitors', () => {
       .send({
         name: 'Authenticated API',
         url: 'https://example.com/health',
+        clientId: CLIENT_ID,
         authSecretId: 'auth-secret-1',
       });
 
@@ -135,6 +174,7 @@ describe('POST /api/v1/monitors', () => {
       .send({
         name: 'Custom header API',
         url: 'https://example.com/health',
+        clientId: CLIENT_ID,
         method: 'HEAD',
         headerSecretId: 'header-secret-1',
         rules: [{ type: 'latency_under', value: 500 }],
@@ -168,6 +208,7 @@ describe('POST /api/v1/monitors', () => {
       .send({
         name: 'Selected channel monitor',
         url: 'https://example.com/health',
+        clientId: CLIENT_ID,
         notificationChannelIds: ['channel-owned'],
       });
 
@@ -186,13 +227,14 @@ describe('POST /api/v1/monitors', () => {
     const methodResponse = await request(app)
       .post('/api/v1/monitors')
       .set('Authorization', AUTH_HEADER)
-      .send({ name: 'POST monitor', url: 'https://example.com', method: 'POST' });
+      .send({ name: 'POST monitor', url: 'https://example.com', clientId: CLIENT_ID, method: 'POST' });
     const credentialsResponse = await request(app)
       .post('/api/v1/monitors')
       .set('Authorization', AUTH_HEADER)
       .send({
         name: 'Conflicting credentials',
         url: 'https://example.com',
+        clientId: CLIENT_ID,
         authSecretId: 'auth-secret',
         headerSecretId: 'header-secret',
       });
@@ -211,6 +253,7 @@ describe('POST /api/v1/monitors', () => {
       .send({
         name: 'Unauthorised credential',
         url: 'https://example.com/health',
+        clientId: CLIENT_ID,
         authSecretId: 'other-users-secret',
       });
 
@@ -224,7 +267,7 @@ describe('POST /api/v1/monitors', () => {
     await request(app)
       .post('/api/v1/monitors')
       .set('Authorization', AUTH_HEADER)
-      .send({ name: 'Minimal', url: 'https://example.com' });
+      .send({ name: 'Minimal', url: 'https://example.com', clientId: CLIENT_ID });
 
     const { data } = mockDb.monitor.create.mock.calls[0][0];
     expect(data.method).toBe('GET');
@@ -288,6 +331,7 @@ describe('POST /api/v1/monitors', () => {
       .send({
         name: 'Bad timeout',
         url: 'https://example.com',
+        clientId: CLIENT_ID,
         intervalSeconds: 60,
         timeoutSeconds: 60,
       });
@@ -305,7 +349,7 @@ describe('POST /api/v1/monitors', () => {
     const res = await request(app)
       .post('/api/v1/monitors')
       .set('Authorization', AUTH_HEADER)
-      .send({ name: 'Internal', url: 'http://127.0.0.1/' });
+      .send({ name: 'Internal', url: 'http://127.0.0.1/', clientId: CLIENT_ID });
 
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('SSRF_BLOCKED');
@@ -397,6 +441,18 @@ describe('GET /api/v1/monitors', () => {
 
     const [findManyArg] = mockDb.monitor.findMany.mock.calls[0];
     expect(findManyArg.where.enabled).toBe(false);
+  });
+
+  it('applies clientId filter when provided', async () => {
+    mockDb.monitor.findMany.mockResolvedValue([]);
+    mockDb.monitor.count.mockResolvedValue(0);
+
+    await request(app)
+      .get(`/api/v1/monitors?clientId=${CLIENT_ID}`)
+      .set('Authorization', AUTH_HEADER);
+
+    const [findManyArg] = mockDb.monitor.findMany.mock.calls[0];
+    expect(findManyArg.where.clientId).toBe(CLIENT_ID);
   });
 
   it('applies pagination parameters', async () => {

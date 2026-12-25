@@ -107,4 +107,55 @@ describe('POST /api/v1/monitors/test', () => {
     expect(JSON.stringify(response.body)).not.toContain('private-header-secret');
     expect(db.monitor.create).not.toHaveBeenCalled();
   });
+
+  it('forwards method and timeoutSeconds and evaluates expectedCodes for website_is_up', async () => {
+    safeFetch.mockResolvedValue({
+      status: 204,
+      bodyText: '',
+      headers: { get: () => null },
+    });
+
+    const response = await request(app)
+      .post('/api/v1/monitors/test')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        preset: 'website_is_up',
+        url: 'https://example.com/health',
+        method: 'HEAD',
+        timeoutSeconds: 12,
+        expectedCodes: [200, 204],
+        options: {},
+      });
+
+    expect(response.status).toBe(200);
+    expect(safeFetch).toHaveBeenCalledWith('https://example.com/health', {
+      method: 'HEAD',
+      timeoutMs: 12000,
+      maxResponseBytes: 1024 * 1024,
+    });
+    expect(response.body.data.passed).toBe(true);
+    expect(response.body.data.statusCode).toBe(204);
+  });
+
+  it('reports expected codes when website_is_up returns an unexpected status code', async () => {
+    safeFetch.mockResolvedValue({
+      status: 503,
+      bodyText: '',
+      headers: { get: () => null },
+    });
+
+    const response = await request(app)
+      .post('/api/v1/monitors/test')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        preset: 'website_is_up',
+        url: 'https://example.com/health',
+        expectedCodes: [200, 204],
+        options: {},
+      });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.passed).toBe(false);
+    expect(response.body.data.message).toMatch(/200, 204/);
+  });
 });

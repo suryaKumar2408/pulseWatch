@@ -96,7 +96,8 @@ function CustomLatencyTooltip({ active, payload }) {
 }
 
 export default function MonitorDetail() {
-  const { id } = useParams();
+  const { clientId, monitorId, id: legacyId } = useParams();
+  const id = monitorId || legacyId;
   const navigate = useNavigate();
   const { toast } = useToast();
 
@@ -156,7 +157,12 @@ export default function MonitorDetail() {
         throw monRes.reason;
       }
 
-      setMonitor(monRes.value.data?.data || null);
+      const fetchedMonitor = monRes.value.data?.data || null;
+      if (clientId && fetchedMonitor?.clientId && fetchedMonitor.clientId !== clientId) {
+        setNotFound(true);
+        return;
+      }
+      setMonitor(fetchedMonitor);
 
       if (analyticsRes.status === 'fulfilled') {
         setAnalytics(analyticsRes.value.data?.data || null);
@@ -183,7 +189,7 @@ export default function MonitorDetail() {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  }, [id, period]);
+  }, [clientId, id, period]);
 
   // Initial load effect
   useEffect(() => {
@@ -209,7 +215,12 @@ export default function MonitorDetail() {
           throw monRes.reason;
         }
 
-        setMonitor(monRes.value.data?.data || null);
+        const fetchedMonitor = monRes.value.data?.data || null;
+        if (clientId && fetchedMonitor?.clientId && fetchedMonitor.clientId !== clientId) {
+          setNotFound(true);
+          return;
+        }
+        setMonitor(fetchedMonitor);
 
         if (analyticsRes.status === 'fulfilled') {
           setAnalytics(analyticsRes.value.data?.data || null);
@@ -245,7 +256,7 @@ export default function MonitorDetail() {
     return () => {
       active = false;
     };
-  }, [id, period]);
+  }, [clientId, id, period]);
 
   // Handle URL copy
   const handleCopyUrl = () => {
@@ -285,6 +296,10 @@ export default function MonitorDetail() {
     }
   };
 
+  const resolvedClientId = clientId || monitor?.clientId || '';
+  const backPath = resolvedClientId ? `/clients/${encodeURIComponent(resolvedClientId)}` : '/clients';
+  const backLabel = resolvedClientId ? 'Client' : 'Clients';
+
   // Handle Delete
   const handleDelete = async () => {
     if (!monitor) return;
@@ -293,7 +308,7 @@ export default function MonitorDetail() {
     try {
       await api.delete(`/api/v1/monitors/${monitor.id}`);
       toast.success(`Deleted monitor "${monitor.name}"`);
-      navigate('/monitors', { replace: true });
+      navigate(backPath, { replace: true });
     } catch (err) {
       setErrorMessage(
         err.response?.data?.error?.message ||
@@ -371,9 +386,9 @@ export default function MonitorDetail() {
     return (
       <div>
         <div className="breadcrumb-nav">
-          <Link to="/monitors" className="breadcrumb-link">
+          <Link to={backPath} className="breadcrumb-link">
             <ArrowLeft size={14} />
-            <span>Back to Monitors</span>
+            <span>Back to {backLabel}</span>
           </Link>
         </div>
         <div className="card">
@@ -381,8 +396,8 @@ export default function MonitorDetail() {
             icon={XCircle}
             title="Monitor Not Found"
             description="The requested endpoint monitor does not exist or you do not have permission to view it."
-            actionText="View All Monitors"
-            onAction={() => navigate('/monitors')}
+            actionText={resolvedClientId ? 'Back to Client' : 'View All Clients'}
+            onAction={() => navigate(backPath)}
           />
         </div>
       </div>
@@ -406,10 +421,18 @@ export default function MonitorDetail() {
     <div>
       {/* Breadcrumb Navigation */}
       <div className="breadcrumb-nav">
-        <Link to="/monitors" className="breadcrumb-link">
-          <ArrowLeft size={14} />
-          <span>Monitors</span>
+        <Link to="/clients" className="breadcrumb-link">
+          <span>Clients</span>
         </Link>
+        {resolvedClientId && (
+          <>
+            <span>/</span>
+            <Link to={backPath} className="breadcrumb-link">
+              <ArrowLeft size={14} />
+              <span>Client</span>
+            </Link>
+          </>
+        )}
         <span>/</span>
         <span style={{ color: 'var(--color-text-primary)', fontWeight: 500 }}>
           {monitor?.name || 'Loading…'}
@@ -1194,6 +1217,7 @@ export default function MonitorDetail() {
           key={monitor.id}
           isOpen={editModalOpen}
           onClose={() => setEditModalOpen(false)}
+          clientId={resolvedClientId}
           initialMonitor={monitor}
           onSuccess={(saved) => {
             setMonitor(saved);

@@ -1,8 +1,7 @@
-import { AlertCircle, Monitor, BarChart3, Settings } from 'lucide-react';
+import { AlertCircle, BarChart3, Settings } from 'lucide-react';
 import EmptyState from '../components/ui/EmptyState';
 
 const placeholders = {
-  '/monitors':  { icon: Monitor,    title: 'Monitors',   desc: 'Configure, enable/disable, and organize monitored targets.' },
   '/incidents': { icon: AlertCircle, title: 'Incidents', desc: 'Track and review active outages and historical resolutions.' },
   '/analytics': { icon: BarChart3,  title: 'Analytics',  desc: 'P95/P99 response time percentiles and uptime aggregations.' },
   '/settings':  { icon: Settings,   title: 'Settings',   desc: 'Account preferences, API keys, and notification channels.' },

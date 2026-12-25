@@ -4,11 +4,13 @@ const {
   computeReport,
   getCalendarMonthPeriod,
   getMonthlyReportPeriod,
+  loadClientReport,
   createUnsubscribeToken,
   verifyUnsubscribeToken,
   sendMonthlyReport,
   runMonthlyReports,
 } = require('../src/reports/monthlyReportService');
+const { MonthlyReportScheduler } = require('../src/scheduler/monthlyReportScheduler');
 
 const HOUR = 60 * 60 * 1000;
 
@@ -266,5 +268,63 @@ describe('monthly client reports', () => {
   it('reports the exact length of a leap February', () => {
     const reportPeriod = getMonthlyReportPeriod(new Date('2024-03-01T00:00:00+05:30'));
     expect(reportPeriod.to.getTime() - reportPeriod.from.getTime()).toBe(29 * 24 * HOUR);
+  });
+
+  it('caps open incident downtime at now for a partial current month', async () => {
+    const monthPeriod = getCalendarMonthPeriod(2024, 3);
+    const now = new Date('2024-03-01T01:00:00+05:30');
+    const db = {
+      monitor: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: 'mon-1',
+          name: 'API',
+          url: 'https://example.com',
+          certificateInfo: null,
+          certificateCheckedAt: null,
+        }]),
+      },
+      checkResult: {
+        findMany: jest.fn().mockResolvedValue([{
+          success: false,
+          responseTimeMs: null,
+          checkedAt: new Date('2024-03-01T00:30:00+05:30'),
+          monitorId: 'mon-1',
+        }]),
+      },
+      incident: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: 'inc-1',
+          monitorId: 'mon-1',
+          cause: 'Timeout',
+          startedAt: new Date('2024-03-01T00:00:00+05:30'),
+          resolvedAt: null,
+        }]),
+      },
+      maintenanceWindow: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+
+    const { report } = await loadClientReport(db, { id: 'client-1', workspaceId: 'ws-1' }, monthPeriod, now);
+
+    expect(report.downtimeMinutes).toBe(60);
+    expect(report.incidents[0].monitorName).toBe('API');
+    expect(report.incidents[0].resolvedAt).toBe(now.toISOString());
+  });
+
+  it('does not run scheduled report emails while disabled by default', async () => {
+    const runReports = jest.fn();
+    const logger = { info: jest.fn(), error: jest.fn() };
+    const scheduler = new MonthlyReportScheduler({
+      db: {},
+      runReports,
+      logger,
+    });
+
+    scheduler.start();
+    const tickResult = await scheduler.tick(new Date('2024-03-01T00:00:00+05:30'));
+
+    expect(tickResult).toEqual({ disabled: true, due: false, attempted: 0, sent: 0 });
+    expect(runReports).not.toHaveBeenCalled();
   });
 });

@@ -528,6 +528,11 @@
   font-weight: 500;
 }
 
+.dh-client-stat strong.is-alert {
+  color: var(--dh-down-text, #B93A15);
+  font-weight: 600;
+}
+
 .dh-client-stat.is-alert {
   color: var(--dh-down-text, #B93A15);
   font-weight: 600;

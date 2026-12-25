@@ -57,7 +57,7 @@ export default function Dashboard() {
   const { authLoading, authModalOpen, closeAuthModal, requireAuth } = useRequireAuth();
 
   const handleNewMonitorClick = () => {
-    requireAuth(() => navigate('/monitors'));
+    requireAuth(() => navigate('/clients'));
   };
 
   // Selected period for analytics
@@ -539,7 +539,7 @@ export default function Dashboard() {
               </div>
 
               <Link
-                to="/monitors"
+                to="/clients"
                 style={{
                   fontSize: 'var(--text-xs)',
                   color: 'var(--color-brand-hover)',
@@ -578,8 +578,8 @@ export default function Dashboard() {
                           icon={Server}
                           title="No monitors configured yet"
                           description="Add your first target to start tracking real-time status and outage alerts."
-                          actionText="Configure Monitor"
-                          onAction={() => navigate('/monitors')}
+                          actionText="Go to Clients"
+                          onAction={() => navigate('/clients')}
                         />
                       </td>
                     </tr>
@@ -593,7 +593,12 @@ export default function Dashboard() {
                           </td>
                           <td>
                             <div className="monitor-target-cell">
-                              <Link to={`/monitors/${m.id}`} className="monitor-name-link">
+                              <Link
+                                to={m.clientId
+                                  ? `/clients/${encodeURIComponent(m.clientId)}/monitors/${encodeURIComponent(m.id)}`
+                                  : `/monitors/${encodeURIComponent(m.id)}`}
+                                className="monitor-name-link"
+                              >
                                 {m.name}
                               </Link>
                               <a

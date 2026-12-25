@@ -50,6 +50,9 @@ const testMonitorSchema = z.object({
       return false;
     }
   }),
+  method: z.enum(['GET', 'HEAD']).default('GET'),
+  timeoutSeconds: z.number().int().min(1).max(30).optional(),
+  expectedCodes: z.array(z.number().int().min(100).max(599)).min(1).max(20).optional(),
   options: z.record(z.unknown()).default({}),
 }).strict();
 
@@ -66,7 +69,14 @@ router.post(
   monitorTestRateLimiter,
   validateRequest({ body: testMonitorSchema }),
   async (req, res) => {
-    const { preset: presetId, url, options } = testMonitorSchema.parse(req.body);
+    const {
+      preset: presetId,
+      url,
+      method,
+      timeoutSeconds,
+      expectedCodes,
+      options,
+    } = testMonitorSchema.parse(req.body);
     const preset = presets[presetId];
     const validatedOptions = preset.options.parse(options);
     if (preset.requiresHttps && new URL(url).protocol !== 'https:') {
@@ -74,12 +84,15 @@ router.post(
     }
 
     const startedAt = Date.now();
-    const timeoutMs = presetId === 'slow_response'
+    const defaultTimeoutMs = presetId === 'slow_response'
       ? Math.min(30_000, validatedOptions.milliseconds + 1_000)
       : 5000;
+    const timeoutMs = timeoutSeconds !== undefined
+      ? Math.min(30_000, timeoutSeconds * 1000)
+      : defaultTimeoutMs;
     let response;
     try {
-      response = await safeFetch(url, { timeoutMs, maxResponseBytes: 1024 * 1024 });
+      response = await safeFetch(url, { method, timeoutMs, maxResponseBytes: 1024 * 1024 });
     } catch (error) {
       if (!(error instanceof SafeFetchError)) throw error;
       return res.json({
@@ -92,7 +105,9 @@ router.post(
       });
     }
 
-    const rules = preset.buildRules(validatedOptions);
+    const rules = presetId === 'website_is_up' && expectedCodes?.length
+      ? [{ type: 'status_code_in', value: expectedCodes }]
+      : preset.buildRules(validatedOptions);
     if (presetId === 'ssl_expiring') {
       const target = new URL(url);
       const certificateInfo = await getCertificateInfo(
@@ -119,7 +134,9 @@ router.post(
     }, rules);
     const firstResult = evaluation.results[0];
     const message = presetId === 'website_is_up'
-      ? `Website responded with HTTP ${response.status}.`
+      ? (evaluation.passed
+        ? `Website responded with HTTP ${response.status}.`
+        : `Website responded with HTTP ${response.status}; expected ${(expectedCodes?.length ? expectedCodes : [200]).join(', ')}.`)
       : firstResult?.message || (evaluation.passed
         ? 'Website responded successfully.'
         : 'The monitor check did not pass.');
@@ -185,28 +202,12 @@ router.post('/', monitorCreateExpressRateLimiter, requireWorkspacePermission('mo
   await assertUrlSafe(data.url);
 
   const db = req.db;
-  let clientId = data.clientId;
-  if (clientId) {
-    const client = await db.client.findFirst({ where: { id: clientId }, select: { id: true } });
-    if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
-  } else {
-    let defaultClient = await db.client.findFirst({
-      where: { name: 'Default client' },
-      select: { id: true },
-    });
-    if (!defaultClient) {
-      defaultClient = await createWithinWorkspaceLimit(db, {
-        model: 'client',
-        limit: limits.clientsPerWorkspace,
-        errorCode: 'MAX_CLIENTS_REACHED',
-        message: 'This workspace has reached its client limit',
-      }, (transactionDb) => transactionDb.client.create({
-        data: { name: 'Default client' },
-        select: { id: true },
-      }));
-    }
-    clientId = defaultClient.id;
-  }
+  const client = await db.client.findFirst({
+    where: { id: data.clientId },
+    select: { id: true },
+  });
+  if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
+  const clientId = client.id;
   await assertMonitorSecret(db, data.authSecretId, req.user.id, 'MONITOR_AUTH_TOKEN', 'auth');
   await assertMonitorSecret(db, data.headerSecretId, req.user.id, 'MONITOR_CUSTOM_HEADER', 'header');
   await assertNotificationChannels(db, data.notificationChannelIds, req.user.id);
@@ -237,11 +238,12 @@ router.post('/', monitorCreateExpressRateLimiter, requireWorkspacePermission('mo
 // ── GET /api/v1/monitors ──────────────────────────────────────────────────────
 
 router.get('/', requireWorkspacePermission('monitor:read'), validateRequest({ query: listMonitorsSchema }), async (req, res) => {
-  const { page, limit, status, enabled, sort, order } = listMonitorsSchema.parse(req.query);
+  const { page, limit, status, enabled, clientId, sort, order } = listMonitorsSchema.parse(req.query);
 
   const where = { userId: req.user.id };
   if (status !== undefined) where.status = status;
   if (enabled !== undefined) where.enabled = enabled;
+  if (clientId !== undefined) where.clientId = clientId;
 
   const skip = (page - 1) * limit;
 

@@ -19,6 +19,7 @@ jest.mock('../src/lib/redis', () => ({
 }));
 
 const { getDb } = require('../src/lib/db');
+const config = require('../src/config');
 
 const USER_ID = 'monthly-report-user';
 const WORKSPACE_ID = `personal_${USER_ID}`;
@@ -36,6 +37,7 @@ describe('/api/reports', () => {
   let db;
 
   beforeEach(() => {
+    config.ENABLE_MONTHLY_REPORT_EMAILS = false;
     db = createMockDb();
     db.client.update.mockImplementation(async ({ where, data }) => ({ id: where.id, ...data }));
     db.client.updateMany = jest.fn().mockResolvedValue({ count: 1 });
@@ -78,8 +80,27 @@ describe('/api/reports', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.data.workspaceName).toBe('Example Workspace');
+    expect(response.body.data.period.isMonthToDate).toBe(false);
     expect(response.body.data.report.uptimePercentage).toBeNull();
     expect(db.client.findFirst.mock.calls[0][0].where.workspaceId).toBe(WORKSPACE_ID);
+  });
+
+  it('marks the current calendar month as month to date', async () => {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+    }).formatToParts(now);
+    const values = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+
+    const response = await asUser(
+      'get',
+      `/api/reports/clients/${CLIENT.id}?year=${values.year}&month=${Number(values.month)}`,
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.period.isMonthToDate).toBe(true);
   });
 
   it('does not expose a client report from another workspace', async () => {
@@ -106,7 +127,30 @@ describe('/api/reports', () => {
     expect(db.client.update).not.toHaveBeenCalled();
   });
 
-  it('allows an owner to turn reports on for a client with a contact email', async () => {
+  it('blocks enabling report emails and sending while report emails are disabled', async () => {
+    const enableResponse = await asUser('patch', `/api/reports/clients/${CLIENT.id}/settings`)
+      .send({ enabled: true });
+    const sendResponse = await asUser('post', `/api/reports/clients/${CLIENT.id}/send`)
+      .send({ year: 2024, month: 2 });
+
+    expect(enableResponse.status).toBe(503);
+    expect(enableResponse.body.error.code).toBe('COMING_SOON');
+    expect(sendResponse.status).toBe(503);
+    expect(sendResponse.body.error.code).toBe('COMING_SOON');
+    expect(db.client.update).not.toHaveBeenCalled();
+    expect(db.monthlyReportDelivery.create).not.toHaveBeenCalled();
+  });
+
+  it('allows an owner to turn report emails off even while sending is disabled', async () => {
+    const response = await asUser('patch', `/api/reports/clients/${CLIENT.id}/settings`)
+      .send({ enabled: false });
+
+    expect(response.status).toBe(200);
+    expect(response.body.data.monthlyReportsEnabled).toBe(false);
+  });
+
+  it('allows an owner to turn reports on for a client with a contact email when enabled', async () => {
+    config.ENABLE_MONTHLY_REPORT_EMAILS = true;
     const response = await asUser('patch', `/api/reports/clients/${CLIENT.id}/settings`)
       .send({ enabled: true });
 
@@ -115,7 +159,8 @@ describe('/api/reports', () => {
     expect(db.client.update.mock.calls[0][0].where.workspaceId).toBe(WORKSPACE_ID);
   });
 
-  it('lets an owner send the latest completed month report now', async () => {
+  it('lets an owner send the latest completed month report now when enabled', async () => {
+    config.ENABLE_MONTHLY_REPORT_EMAILS = true;
     db.client.findFirst.mockResolvedValue({
       ...CLIENT,
       monthlyReportsEnabled: true,

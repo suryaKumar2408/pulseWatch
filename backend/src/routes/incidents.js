@@ -49,6 +49,7 @@ router.get('/', requireWorkspacePermission('incident:read'), validateRequest({ q
         monitor: {
           select: {
             id: true,
+            clientId: true,
             name: true,
             url: true,
           },

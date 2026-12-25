@@ -10,9 +10,13 @@ function summarizeClient({ monitors, ...client }) {
     (status) => monitors.some((monitor) => monitor.status === status),
   ) || 'UNKNOWN';
 
+  const downMonitors = monitors.filter((monitor) => monitor.status === 'DOWN').length;
+
   return {
     ...client,
     currentStatus,
+    totalMonitors: monitors.length,
+    downMonitors,
     openIncidents: monitors.reduce(
       (total, monitor) => total + monitor._count.incidents,
       0,

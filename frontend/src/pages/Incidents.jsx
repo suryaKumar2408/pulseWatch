@@ -468,7 +468,9 @@ export default function Incidents() {
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
                             <Link
-                              to={`/monitors/${inc.monitorId}`}
+                              to={inc.monitor?.clientId
+                                ? `/clients/${encodeURIComponent(inc.monitor.clientId)}/monitors/${encodeURIComponent(inc.monitorId)}`
+                                : `/monitors/${encodeURIComponent(inc.monitorId)}`}
                               style={{
                                 fontWeight: 'var(--weight-semibold)',
                                 fontSize: 'var(--text-base)',
@@ -568,7 +570,9 @@ export default function Incidents() {
                           Target Link
                         </div>
                         <Link
-                          to={`/monitors/${inc.monitorId}`}
+                          to={inc.monitor?.clientId
+                            ? `/clients/${encodeURIComponent(inc.monitor.clientId)}/monitors/${encodeURIComponent(inc.monitorId)}`
+                            : `/monitors/${encodeURIComponent(inc.monitorId)}`}
                           style={{ fontSize: 'var(--text-xs)', color: 'var(--color-brand-hover)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2 }}
                         >
                           <span>Monitor Telemetry</span>
@@ -683,7 +687,9 @@ export default function Incidents() {
                           <td>
                             <div style={{ display: 'flex', flexDirection: 'column' }}>
                               <Link
-                                to={`/monitors/${notif.monitorId}`}
+                                to={notif.monitor?.clientId
+                                  ? `/clients/${encodeURIComponent(notif.monitor.clientId)}/monitors/${encodeURIComponent(notif.monitorId)}`
+                                  : `/monitors/${encodeURIComponent(notif.monitorId)}`}
                                 className="monitor-name-link"
                               >
                                 {notif.monitor?.name || 'Monitor'}

@@ -103,6 +103,9 @@ const envSchema = z.object({
   ENABLE_SCHEDULER: z
     .preprocess((value) => value !== 'false' && value !== '0' && value !== false, z.boolean())
     .default(true),
+  ENABLE_MONTHLY_REPORT_EMAILS: z
+    .preprocess((value) => value === 'true' || value === '1' || value === true, z.boolean())
+    .default(false),
   SCHEDULER_TICK_INTERVAL_MS: z.coerce.number().int().positive().default(5000),
   BCRYPT_ROUNDS: z.coerce.number().int().min(10).max(14).default(12),
   TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),

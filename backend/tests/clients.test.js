@@ -195,8 +195,22 @@ describe('/api/clients', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.data).toEqual([
-      expect.objectContaining({ id: CLIENT.id, currentStatus: 'DOWN', openIncidents: 3, lowestSslDays: 5 }),
-      expect.objectContaining({ id: 'client-2', currentStatus: 'UNKNOWN', openIncidents: 0, lowestSslDays: null }),
+      expect.objectContaining({
+        id: CLIENT.id,
+        currentStatus: 'DOWN',
+        totalMonitors: 2,
+        downMonitors: 1,
+        openIncidents: 3,
+        lowestSslDays: 5,
+      }),
+      expect.objectContaining({
+        id: 'client-2',
+        currentStatus: 'UNKNOWN',
+        totalMonitors: 0,
+        downMonitors: 0,
+        openIncidents: 0,
+        lowestSslDays: null,
+      }),
     ]);
     expect(db.client.findMany).toHaveBeenCalledTimes(1);
     expect(db.monitor.findMany).not.toHaveBeenCalled();

@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Activity, Bell, LogOut, Settings, Users, X } from 'lucide-react';
+import { Bell, LogOut, Settings, Users, X } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { Wordmark } from './dh/primitives.jsx';
 
 const navItems = [
   { to: '/clients', icon: Users, label: 'Clients' },
-  { to: '/monitors', icon: Activity, label: 'Monitors' },
   { to: '/incidents', icon: Bell, label: 'Alerts' },
   { to: '/settings', icon: Settings, label: 'Settings' },
 ];

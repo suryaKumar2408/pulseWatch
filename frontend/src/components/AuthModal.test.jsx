@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import AuthModal from './AuthModal';
-import Monitors from '../pages/Monitors';
+import Clients from '../pages/Clients';
 import api from '../lib/api';
 
 const authState = vi.hoisted(() => ({
@@ -14,10 +14,6 @@ const authState = vi.hoisted(() => ({
 
 vi.mock('../hooks/useAuth', () => ({
   useAuth: () => authState,
-}));
-
-vi.mock('../hooks/useToast', () => ({
-  useToast: () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }),
 }));
 
 vi.mock('../lib/api', () => ({
@@ -56,31 +52,43 @@ describe('AuthModal', () => {
     render(<AuthModal isOpen onClose={onClose} />);
 
     const dialog = screen.getByRole('dialog');
-    // Clicking inside modal content does not close
     fireEvent.click(screen.getByText('To add a client or create a monitor, you have to sign up or log in.'));
     expect(onClose).not.toHaveBeenCalled();
 
-    // Clicking backdrop closes
     fireEvent.click(dialog);
     expect(onClose).toHaveBeenCalledTimes(1);
 
-    // Close icon button closes
     fireEvent.click(screen.getByRole('button', { name: 'Close dialog' }));
     expect(onClose).toHaveBeenCalledTimes(2);
 
-    // Cancel button closes
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalledTimes(3);
 
-    // Escape key closes
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(4);
   });
 });
 
-describe('Monitors create button auth guard', () => {
+describe('Clients create monitor auth guard', () => {
   beforeEach(() => {
-    api.get.mockResolvedValue({ data: { data: [] } });
+    api.get.mockImplementation((path) => {
+      if (path === '/api/clients/client-1') {
+        return Promise.resolve({ data: { data: { id: 'client-1', name: 'Acme' } } });
+      }
+      if (path === '/api/v1/monitors') {
+        return Promise.resolve({ data: { data: [] } });
+      }
+      if (path === '/api/v1/incidents') {
+        return Promise.resolve({ data: { data: [] } });
+      }
+      if (path === '/api/clients/client-1/status-page') {
+        return Promise.reject({ response: { status: 404 } });
+      }
+      if (path === '/api/clients/client-1/maintenance-windows') {
+        return Promise.resolve({ data: { data: [] } });
+      }
+      return Promise.reject(new Error(`Unexpected API request: ${path}`));
+    });
     authState.user = null;
     authState.isAuthenticated = false;
     authState.isLoading = false;
@@ -92,58 +100,55 @@ describe('Monitors create button auth guard', () => {
     vi.clearAllMocks();
   });
 
-  it('disables Create Monitor and ignores clicks while authLoading is true', async () => {
+  it('disables Add monitor and ignores clicks while authLoading is true', async () => {
     authState.isLoading = true;
     authState.loading = true;
 
     render(
-      <MemoryRouter>
-        <Monitors />
+      <MemoryRouter initialEntries={['/clients/client-1']}>
+        <Routes>
+          <Route path="/clients/:id" element={<Clients />} />
+        </Routes>
       </MemoryRouter>,
     );
 
-    const createBtn = await screen.findByRole('button', { name: 'Create Monitor' });
-    expect(createBtn).toBeDisabled();
-    fireEvent.click(createBtn);
+    const addBtns = await screen.findAllByRole('button', { name: 'Add monitor' });
+    expect(addBtns[0]).toBeDisabled();
+    fireEvent.click(addBtns[0]);
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('opens AuthModal when unauthenticated user clicks Create Monitor or Create First Monitor', async () => {
+  it('opens AuthModal when unauthenticated user clicks Add monitor', async () => {
     render(
-      <MemoryRouter>
-        <Monitors />
+      <MemoryRouter initialEntries={['/clients/client-1']}>
+        <Routes>
+          <Route path="/clients/:id" element={<Clients />} />
+        </Routes>
       </MemoryRouter>,
     );
 
-    const createBtn = await screen.findByRole('button', { name: 'Create Monitor' });
-    fireEvent.click(createBtn);
-
-    expect(await screen.findByRole('dialog', { name: 'Sign in to continue' })).toBeInTheDocument();
-    expect(screen.queryByText('Create New Monitor')).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    const firstMonitorBtn = await screen.findByRole('button', { name: 'Create First Monitor' });
-    fireEvent.click(firstMonitorBtn);
+    const addBtns = await screen.findAllByRole('button', { name: 'Add monitor' });
+    fireEvent.click(addBtns[0]);
 
     expect(await screen.findByRole('dialog', { name: 'Sign in to continue' })).toBeInTheDocument();
     expect(screen.queryByText('Create New Monitor')).not.toBeInTheDocument();
   });
 
-  it('opens MonitorModal directly when authenticated user clicks Create Monitor', async () => {
+  it('opens unified MonitorModal directly when authenticated user clicks Add monitor', async () => {
     authState.user = { id: 'user-1', email: 'owner@example.com' };
     authState.isAuthenticated = true;
 
     render(
-      <MemoryRouter>
-        <Monitors />
+      <MemoryRouter initialEntries={['/clients/client-1']}>
+        <Routes>
+          <Route path="/clients/:id" element={<Clients />} />
+        </Routes>
       </MemoryRouter>,
     );
 
-    const createBtn = await screen.findByRole('button', { name: 'Create Monitor' });
-    fireEvent.click(createBtn);
+    const addBtns = await screen.findAllByRole('button', { name: 'Add monitor' });
+    fireEvent.click(addBtns[0]);
 
     expect(screen.queryByRole('dialog', { name: 'Sign in to continue' })).not.toBeInTheDocument();
     expect(await screen.findByText('Create New Monitor')).toBeInTheDocument();

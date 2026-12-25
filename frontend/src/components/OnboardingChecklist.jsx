@@ -5,7 +5,7 @@ import api from '../lib/api';
 
 const DESTINATIONS = {
   'add-client': '/clients',
-  'add-monitor': '/monitors',
+  'add-monitor': '/clients',
   'connect-alert-channel': '/settings',
   'publish-status-page': '/clients',
   'preview-report': '/reports',

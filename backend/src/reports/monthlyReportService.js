@@ -151,6 +151,7 @@ function computeReport(checks = [], incidents = [], maintenanceWindows = [], per
     if (downtimeMs <= 0) continue;
     clippedIncidents.push({
       id: incident.id,
+      monitorName: incident.monitorName ?? incident.monitor?.name ?? null,
       cause: incident.cause ?? null,
       startedAt: new Date(start).toISOString(),
       resolvedAt: new Date(end).toISOString(),
@@ -260,7 +261,11 @@ function formatReportEmail({ client, workspaceName, report, period, unsubscribeU
   ].join('\n');
 }
 
-async function loadClientReport(db, client, period) {
+async function loadClientReport(db, client, period, now = new Date()) {
+  const effectiveNow = now instanceof Date ? now : new Date(now);
+  const effectivePeriod = period.from < effectiveNow && effectiveNow < period.to
+    ? { ...period, to: effectiveNow }
+    : period;
   const monitors = await db.monitor.findMany({
     where: { clientId: client.id, workspaceId: client.workspaceId },
     select: {
@@ -274,7 +279,7 @@ async function loadClientReport(db, client, period) {
   const monitorIds = monitors.map((monitor) => monitor.id);
   if (!monitorIds.length) {
     return {
-      report: computeReport([], [], [], period),
+      report: computeReport([], [], [], effectivePeriod),
       monitors,
     };
   }
@@ -284,7 +289,7 @@ async function loadClientReport(db, client, period) {
       where: {
         workspaceId: client.workspaceId,
         monitorId: { in: monitorIds },
-        checkedAt: { gte: period.from, lt: period.to },
+        checkedAt: { gte: effectivePeriod.from, lt: effectivePeriod.to },
       },
       select: {
         success: true,
@@ -297,10 +302,10 @@ async function loadClientReport(db, client, period) {
       where: {
         workspaceId: client.workspaceId,
         monitorId: { in: monitorIds },
-        startedAt: { lt: period.to },
-        OR: [{ resolvedAt: null }, { resolvedAt: { gt: period.from } }],
+        startedAt: { lt: effectivePeriod.to },
+        OR: [{ resolvedAt: null }, { resolvedAt: { gt: effectivePeriod.from } }],
       },
-      select: { id: true, cause: true, startedAt: true, resolvedAt: true },
+      select: { id: true, monitorId: true, cause: true, startedAt: true, resolvedAt: true },
     }),
     db.maintenanceWindow.findMany({
       where: {
@@ -309,12 +314,17 @@ async function loadClientReport(db, client, period) {
           { clientId: client.id },
           { monitorId: { in: monitorIds } },
         ],
-        startAt: { lt: period.to },
-        endAt: { gt: period.from },
+        startAt: { lt: effectivePeriod.to },
+        endAt: { gt: effectivePeriod.from },
       },
       select: { startAt: true, endAt: true },
     }),
   ]);
+  const monitorNames = new Map(monitors.map((monitor) => [monitor.id, monitor.name]));
+  const incidentsWithNames = incidents.map((incident) => ({
+    ...incident,
+    monitorName: monitorNames.get(incident.monitorId) ?? null,
+  }));
   const certificateRecords = monitors.map((monitor) => ({
     monitorId: monitor.id,
     monitorName: monitor.name,
@@ -323,7 +333,7 @@ async function loadClientReport(db, client, period) {
     certificateCheckedAt: monitor.certificateCheckedAt,
   }));
   return {
-    report: computeReport([...checkRows, ...certificateRecords], incidents, maintenanceWindows, period),
+    report: computeReport([...checkRows, ...certificateRecords], incidentsWithNames, maintenanceWindows, effectivePeriod),
     monitors,
   };
 }

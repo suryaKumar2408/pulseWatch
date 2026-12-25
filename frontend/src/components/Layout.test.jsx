@@ -40,7 +40,6 @@ describe('app shell navigation', () => {
 
     expect(links).toEqual([
       { label: 'Clients', href: '/clients' },
-      { label: 'Monitors', href: '/monitors' },
       { label: 'Alerts', href: '/incidents' },
       { label: 'Settings', href: '/settings' },
     ]);

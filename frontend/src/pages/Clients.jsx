@@ -1,24 +1,32 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ArrowUpRight, ExternalLink, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  Activity,
+  AlertTriangle,
+  ArrowLeft,
+  ArrowUpRight,
+  ExternalLink,
+  Filter,
+  Loader2,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  ShieldCheck,
+  Trash2,
+} from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import api from '../lib/api';
 import { oauthErrorMessage } from '../lib/oauthErrors';
 import StatusBadge from '../components/ui/StatusBadge';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import ToggleSwitch from '../components/ui/ToggleSwitch';
 import AuthModal from '../components/AuthModal';
+import MonitorModal from '../components/monitors/MonitorModal';
 import { useRequireAuth } from '../hooks/useRequireAuth';
 import StatusPageSettings from './StatusPageSettings';
 import ClientMaintenance from './ClientMaintenance';
 import './Clients.css';
 import './ClientDetail.css';
-
-const PRESETS = [
-  { value: 'website_is_up', label: 'Website is up' },
-  { value: 'website_contains_keyword', label: 'Website contains a keyword' },
-  { value: 'api_returns_field', label: 'API returns a field' },
-  { value: 'slow_response', label: 'Slow response' },
-  { value: 'ssl_expiring', label: 'SSL certificate expiring (Coming soon)', disabled: true },
-];
 
 function getErrorMessage(error, fallback) {
   return error.response?.data?.error?.message || error.message || fallback;
@@ -27,6 +35,21 @@ function getErrorMessage(error, fallback) {
 function sslDaysLabel(days) {
   if (days === null || days === undefined) return 'Not checked';
   return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+function formatRelativeTime(dateString) {
+  if (!dateString) return 'Never checked';
+  const now = new Date();
+  const past = new Date(dateString);
+  const diffSec = Math.floor((now - past) / 1000);
+
+  if (diffSec < 5) return 'Just now';
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour}h ago`;
+  return past.toLocaleDateString();
 }
 
 function incidentHint(incident) {
@@ -70,7 +93,10 @@ function summarizeClients(items) {
 
 function ClientCard({ client }) {
   const status = normalizeStatus(client.currentStatus);
+  const totalMonitors = client.totalMonitors ?? 0;
+  const downMonitors = client.downMonitors ?? 0;
   const hasIncidents = client.openIncidents > 0;
+  const hasDown = downMonitors > 0;
   const sslSoon = client.lowestSslDays !== null && client.lowestSslDays !== undefined && client.lowestSslDays <= 14;
 
   return (
@@ -90,6 +116,13 @@ function ClientCard({ client }) {
       </span>
       <h2>{client.name}</h2>
       <span className="dh-client-card__stats">
+        <span className={`dh-client-stat${hasDown ? ' is-alert' : ''}`}>
+          <Activity size={16} strokeWidth={1.5} aria-hidden="true" />
+          <span>{totalMonitors} {totalMonitors === 1 ? 'monitor' : 'monitors'}</span>
+          <strong className={hasDown ? 'is-alert' : undefined}>
+            {downMonitors} down
+          </strong>
+        </span>
         <span className={`dh-client-stat${hasIncidents ? ' is-alert' : ''}`}>
           <AlertTriangle size={16} strokeWidth={1.5} aria-hidden="true" />
           <span>{client.openIncidents} {client.openIncidents === 1 ? 'open incident' : 'open incidents'}</span>
@@ -211,11 +244,11 @@ function ClientList({ onAddClient, authLoading, isAuthenticated }) {
         </>
       ) : visibleClients.length === 0 && !visibleError ? (
         <div className="clients-empty">
-          <h2>No clients yet</h2>
+          <h2>Add your first client</h2>
           <p>Add your first client to start monitoring.</p>
           <button type="button" className="btn btn-primary" onClick={onAddClient} disabled={authLoading}>
             <Plus size={16} aria-hidden="true" />
-            Add client
+            Add your first client
           </button>
         </div>
       ) : visibleClients.length > 0 ? (
@@ -302,213 +335,32 @@ function AddClientDialog({ onClose, onCreated }) {
   );
 }
 
-function MonitorWizard({ clientId, onSaved, onClose }) {
-  const [preset, setPreset] = useState(PRESETS[0].value);
-  const [url, setUrl] = useState('');
-  const [keyword, setKeyword] = useState('');
-  const [path, setPath] = useState('');
-  const [expectedValue, setExpectedValue] = useState('');
-  const [milliseconds, setMilliseconds] = useState('800');
-  const [testResult, setTestResult] = useState(null);
-  const [validationError, setValidationError] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  const getOptions = () => {
-    if (preset === 'website_contains_keyword') return { keyword: keyword.trim() };
-    if (preset === 'api_returns_field') {
-      return { path: path.trim(), expectedValue: JSON.parse(expectedValue) };
-    }
-    if (preset === 'slow_response') return { milliseconds: Number(milliseconds) };
-    return {};
-  };
-
-  const validate = () => {
-    let parsedUrl;
-    try {
-      parsedUrl = new URL(url.trim());
-    } catch {
-      setValidationError('Enter a valid website URL.');
-      return null;
-    }
-    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-      setValidationError('Use a URL that starts with http:// or https://.');
-      return null;
-    }
-    if (preset === 'ssl_expiring' && parsedUrl.protocol !== 'https:') {
-      setValidationError('The SSL certificate preset requires an https:// URL.');
-      return null;
-    }
-    try {
-      const options = getOptions();
-      if (preset === 'website_contains_keyword' && !options.keyword) {
-        setValidationError('Enter the keyword to look for.');
-        return null;
-      }
-      if (preset === 'api_returns_field' && (!options.path || !expectedValue.trim())) {
-        setValidationError('Enter a JSON path and expected JSON value.');
-        return null;
-      }
-      if (preset === 'slow_response' && (!Number.isInteger(options.milliseconds) || options.milliseconds < 1 || options.milliseconds > 30000)) {
-        setValidationError('Enter a response time between 1 and 30000 milliseconds.');
-        return null;
-      }
-      setValidationError('');
-      return options;
-    } catch {
-      setValidationError('Enter a valid JSON value, such as "ok" or 200.');
-      return null;
-    }
-  };
-
-  const update = (setter) => (event) => {
-    setter(event.target.value);
-    setTestResult(null);
-    setValidationError('');
-  };
-
-  const testNow = async () => {
-    const options = validate();
-    if (!options) return;
-    try {
-      const { data } = await api.post('/api/v1/monitors/test', {
-        preset,
-        url: url.trim(),
-        options,
-      });
-      setTestResult(data.data);
-    } catch (requestError) {
-      setTestResult({
-        passed: false,
-        message: getErrorMessage(requestError, 'Could not test this website. Try again.'),
-      });
-    }
-  };
-
-  const save = async (event) => {
-    event.preventDefault();
-    const options = validate();
-    if (!options || !testResult?.passed) return;
-    setSaving(true);
-    setValidationError('');
-    try {
-      const { data } = await api.post(`/api/clients/${encodeURIComponent(clientId)}/monitors/quick-add`, {
-        preset,
-        url: url.trim(),
-        options,
-      });
-      onSaved(data.data);
-    } catch (requestError) {
-      setValidationError(getErrorMessage(requestError, 'Could not save this monitor.'));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="clients-modal-backdrop">
-      <section
-        className="clients-dialog monitor-wizard"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="add-monitor-title"
-      >
-        <h2 id="add-monitor-title">Add a monitor</h2>
-        <p>Choose what to check, test it once, then save.</p>
-        <form onSubmit={save}>
-          <label htmlFor="monitor-preset">Preset</label>
-          <select
-            id="monitor-preset"
-            value={preset}
-            onChange={(event) => {
-              setPreset(event.target.value);
-              setTestResult(null);
-              setValidationError('');
-            }}
-          >
-            {PRESETS.map((item) => (
-              <option key={item.value} value={item.value} disabled={Boolean(item.disabled)}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-
-          <label htmlFor="monitor-url">Website URL</label>
-          <input
-            id="monitor-url"
-            type="url"
-            inputMode="url"
-            placeholder="https://example.com/health"
-            value={url}
-            onChange={update(setUrl)}
-          />
-
-          {preset === 'website_contains_keyword' && (
-            <>
-              <label htmlFor="monitor-keyword">Keyword</label>
-              <input id="monitor-keyword" value={keyword} onChange={update(setKeyword)} />
-            </>
-          )}
-          {preset === 'api_returns_field' && (
-            <>
-              <label htmlFor="monitor-json-path">JSON path</label>
-              <input
-                id="monitor-json-path"
-                placeholder="data.status"
-                value={path}
-                onChange={update(setPath)}
-              />
-              <label htmlFor="monitor-expected-value">Expected value (JSON)</label>
-              <input
-                id="monitor-expected-value"
-                placeholder={'"ok"'}
-                value={expectedValue}
-                onChange={update(setExpectedValue)}
-              />
-            </>
-          )}
-          {preset === 'slow_response' && (
-            <>
-              <label htmlFor="monitor-milliseconds">Response time limit (milliseconds)</label>
-              <input
-                id="monitor-milliseconds"
-                type="number"
-                min="1"
-                max="30000"
-                value={milliseconds}
-                onChange={update(setMilliseconds)}
-              />
-            </>
-          )}
-
-          {validationError && <p className="clients-form-error" role="alert">{validationError}</p>}
-          {testResult && (
-            <p className={`monitor-test-result ${testResult.passed ? 'is-passed' : 'is-failed'}`} role="status">
-              <strong>{testResult.passed ? 'Test passed' : 'Test failed'}.</strong> {testResult.message}
-            </p>
-          )}
-          <div className="clients-dialog-actions">
-            <button type="button" className="btn btn-outline" onClick={onClose}>Cancel</button>
-            <button type="button" className="btn btn-outline" onClick={testNow}>Test now</button>
-            {testResult?.passed && (
-              <button type="submit" className="btn btn-primary" disabled={saving}>
-                {saving ? 'Saving…' : 'Save monitor'}
-              </button>
-            )}
-          </div>
-        </form>
-      </section>
-    </div>
-  );
-}
-
 function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
   const [client, setClient] = useState(null);
   const [monitors, setMonitors] = useState([]);
   const [incidents, setIncidents] = useState([]);
   const [statusPage, setStatusPage] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const [error, setError] = useState('');
-  const [wizardOpen, setWizardOpen] = useState(openWizard);
+  const [monitorError, setMonitorError] = useState('');
+
+  // Search & status filter (no enabled filter)
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+
+  // Create / Edit monitor modal
+  const [monitorModalOpen, setMonitorModalOpen] = useState(openWizard);
+  const [editingMonitor, setEditingMonitor] = useState(null);
+
+  // Monitor delete modal
+  const [monitorToDelete, setMonitorToDelete] = useState(null);
+  const [isDeletingMonitor, setIsDeletingMonitor] = useState(false);
+
+  // Track which monitor IDs are currently toggling enabled state
+  const [togglingIds, setTogglingIds] = useState(new Set());
+
+  // Delete client modal
   const navigate = useNavigate();
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -517,7 +369,7 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
   const fetchClient = useCallback(async () => {
     const [clientResponse, monitorResponse, incidentResponse, statusPageResponse] = await Promise.all([
       api.get(`/api/clients/${encodeURIComponent(clientId)}`),
-      api.get('/api/v1/monitors', { params: { limit: 100 } }),
+      api.get('/api/v1/monitors', { params: { limit: 100, clientId } }),
       api.get('/api/v1/incidents', { params: { limit: 100, order: 'desc' } }),
       api.get(`/api/clients/${encodeURIComponent(clientId)}/status-page`).catch((requestError) => {
         if (requestError.response?.status === 404) return null;
@@ -543,17 +395,21 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
     setStatusPage(data.statusPage);
   }, []);
 
-  const loadClient = useCallback(async (isRetry = false) => {
-    if (isRetry) {
+  const loadClient = useCallback(async ({ showSpinner = false } = {}) => {
+    if (showSpinner) {
       setLoading(true);
-      setError('');
+    } else {
+      setIsRefreshing(true);
     }
+    setError('');
+    setMonitorError('');
     try {
       updateClientData(await fetchClient());
     } catch (requestError) {
       setError(getErrorMessage(requestError, 'Could not load this client.'));
     } finally {
       setLoading(false);
+      setIsRefreshing(false);
     }
   }, [fetchClient, updateClientData]);
 
@@ -574,14 +430,82 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
     };
   }, [fetchClient, updateClientData]);
 
-  const addMonitor = (monitor) => {
-    setMonitors((current) => [monitor, ...current]);
-    setWizardOpen(false);
+  const handleAddMonitorClick = () => {
+    requireAuth(() => {
+      setEditingMonitor(null);
+      setMonitorModalOpen(true);
+    });
   };
 
-  const handleAddMonitorClick = () => {
-    requireAuth(() => setWizardOpen(true));
+  const handleEditMonitorClick = (monitor) => {
+    setEditingMonitor(monitor);
+    setMonitorModalOpen(true);
   };
+
+  const handleSaveMonitor = (savedMonitor, isEditing) => {
+    if (isEditing) {
+      setMonitors((current) => current.map((m) => (m.id === savedMonitor.id ? savedMonitor : m)));
+    } else {
+      setMonitors((current) => [savedMonitor, ...current]);
+    }
+    setMonitorError('');
+  };
+
+  const handleToggleEnabled = async (monitor, nextEnabled) => {
+    if (togglingIds.has(monitor.id)) return;
+    setMonitorError('');
+    setTogglingIds((prev) => new Set(prev).add(monitor.id));
+    setMonitors((current) => current.map((m) => (m.id === monitor.id ? { ...m, enabled: nextEnabled } : m)));
+
+    try {
+      const response = await api.patch(`/api/v1/monitors/${encodeURIComponent(monitor.id)}`, {
+        enabled: nextEnabled,
+      });
+      const updated = response.data?.data;
+      if (updated) {
+        setMonitors((current) => current.map((m) => (m.id === monitor.id ? updated : m)));
+      }
+    } catch (requestError) {
+      setMonitors((current) => current.map((m) => (m.id === monitor.id ? { ...m, enabled: !nextEnabled } : m)));
+      setMonitorError(getErrorMessage(requestError, 'Could not update monitor state.'));
+    } finally {
+      setTogglingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(monitor.id);
+        return next;
+      });
+    }
+  };
+
+  const handleConfirmDeleteMonitor = async () => {
+    if (!monitorToDelete) return;
+    setIsDeletingMonitor(true);
+    setMonitorError('');
+    try {
+      await api.delete(`/api/v1/monitors/${encodeURIComponent(monitorToDelete.id)}`);
+      setMonitors((current) => current.filter((m) => m.id !== monitorToDelete.id));
+      setIncidents((current) => current.filter((inc) => inc.monitorId !== monitorToDelete.id));
+      setMonitorToDelete(null);
+    } catch (requestError) {
+      setMonitorError(getErrorMessage(requestError, 'Could not delete monitor.'));
+      setMonitorToDelete(null);
+    } finally {
+      setIsDeletingMonitor(false);
+    }
+  };
+
+  const filteredMonitors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return monitors.filter((monitor) => {
+      if (statusFilter !== 'ALL' && monitor.status !== statusFilter) return false;
+      if (q) {
+        const matchesName = monitor.name?.toLowerCase().includes(q);
+        const matchesUrl = monitor.url?.toLowerCase().includes(q);
+        if (!matchesName && !matchesUrl) return false;
+      }
+      return true;
+    });
+  }, [monitors, searchQuery, statusFilter]);
 
   if (loading) return <p className="clients-loading" role="status">Loading client…</p>;
   if (error) {
@@ -590,7 +514,7 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
         <Link className="clients-back-link" to="/clients"><ArrowLeft size={16} /> Clients</Link>
         <div className="clients-error" role="alert">
           <span>{error}</span>
-          <button type="button" className="btn btn-outline" onClick={() => loadClient(true)}>
+          <button type="button" className="btn btn-outline" onClick={() => loadClient({ showSpinner: true })}>
             <RefreshCw size={14} aria-hidden="true" /> Retry
           </button>
         </div>
@@ -605,13 +529,14 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
     try {
       await api.delete(`/api/clients/${encodeURIComponent(clientId)}`, { params: { deleteMonitors: true } });
       navigate('/clients', { replace: true });
-    } catch (error) {
-      setDeleteError(error.response?.data?.error?.message || 'We could not delete this client. Try again.');
+    } catch (requestError) {
+      setDeleteError(requestError.response?.data?.error?.message || 'We could not delete this client. Try again.');
       setDeleting(false);
       setDeleteOpen(false);
     }
   };
 
+  const downMonitorCount = monitors.filter((monitor) => monitor.status === 'DOWN').length;
   const openIncidentCount = incidents.filter((incident) => incident.status === 'OPEN').length;
   const monitorSslDays = monitors
     .map((monitor) => monitor.certificateInfo?.daysRemaining)
@@ -626,10 +551,21 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
           <h1 id="client-detail-title">{client.name}</h1>
           <p>Monitors, incidents, and client links.</p>
         </div>
-        <button type="button" className="btn btn-primary" onClick={handleAddMonitorClick} disabled={authLoading}>
-          <Plus size={16} aria-hidden="true" />
-          Add monitor
-        </button>
+        <div className="client-detail-actions">
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={() => loadClient()}
+            disabled={isRefreshing}
+          >
+            <RefreshCw size={15} className={isRefreshing ? 'spin' : undefined} aria-hidden="true" />
+            {isRefreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleAddMonitorClick} disabled={authLoading}>
+            <Plus size={16} aria-hidden="true" />
+            Add monitor
+          </button>
+        </div>
       </header>
 
       <div className="client-links">
@@ -644,13 +580,22 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
           Monthly report
         </Link>
         {statusPage?.slug && !statusPage.published && <span>Status page is not published yet.</span>}
-        {!statusPage && <span>No status page set up yet.</span>}
+        {!statusPage && (
+          <span>
+            No status page set up yet.{' '}
+            <a href="#status-settings-title">Create one below</a>
+          </span>
+        )}
       </div>
 
       <dl className="dh-clients-figures dh-detail-figures" aria-label="Summary">
         <div className="dh-clients-figure">
           <dt className="dh-clients-figure__label">Monitors</dt>
           <dd className="dh-clients-figure__value">{monitors.length}</dd>
+        </div>
+        <div className="dh-clients-figure">
+          <dt className="dh-clients-figure__label">Down</dt>
+          <dd className={`dh-clients-figure__value${downMonitorCount > 0 ? ' is-alert' : ''}`}>{downMonitorCount}</dd>
         </div>
         <div className="dh-clients-figure">
           <dt className="dh-clients-figure__label">Open incidents</dt>
@@ -667,26 +612,158 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
           <h2 id="client-monitors-title">Monitors</h2>
           <span>{monitors.length}</span>
         </div>
-        {monitors.length ? (
-          <ul className="client-monitor-list">
-            {monitors.map((monitor) => (
-              <li key={monitor.id} data-status={String(monitor.status || 'unknown').toLowerCase()}>
-                <div>
-                  <strong>{monitor.name}</strong>
-                  <span>{monitor.url}</span>
-                </div>
-                <StatusBadge status={monitor.status} />
-                <span className="client-ssl-days">SSL · {sslDaysLabel(monitor.certificateInfo?.daysRemaining ?? null)}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
+
+        {monitorError && (
+          <div className="clients-error" role="alert">
+            <span>{monitorError}</span>
+            <button type="button" className="btn btn-outline" onClick={() => setMonitorError('')}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
+        {monitors.length > 0 && (
+          <div className="client-monitors-toolbar">
+            <div className="input-group client-monitors-search">
+              <span className="input-group-icon">
+                <Search size={15} aria-hidden="true" />
+              </span>
+              <input
+                type="text"
+                className="form-input"
+                aria-label="Search monitors"
+                placeholder="Search by name or URL..."
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+              />
+            </div>
+
+            <div className="client-monitors-filter">
+              <Filter size={14} aria-hidden="true" />
+              <select
+                className="form-select"
+                aria-label="Filter by status"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value)}
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="UP">UP Only</option>
+                <option value="DEGRADED">DEGRADED Only</option>
+                <option value="DOWN">DOWN Only</option>
+                <option value="UNKNOWN">UNKNOWN Only</option>
+              </select>
+            </div>
+          </div>
+        )}
+
+        {monitors.length === 0 ? (
           <div className="clients-empty compact">
             <p>No monitors yet. Add one to start checking this client’s website.</p>
             <button type="button" className="btn btn-primary" onClick={handleAddMonitorClick} disabled={authLoading}>
               <Plus size={16} aria-hidden="true" /> Add monitor
             </button>
           </div>
+        ) : filteredMonitors.length === 0 ? (
+          <div className="clients-empty compact">
+            <p>No monitors match your search or status filter.</p>
+            <button
+              type="button"
+              className="btn btn-outline"
+              onClick={() => {
+                setSearchQuery('');
+                setStatusFilter('ALL');
+              }}
+            >
+              Clear filters
+            </button>
+          </div>
+        ) : (
+          <ul className="client-monitor-list">
+            {filteredMonitors.map((monitor) => {
+              const methodLower = (monitor.method || 'get').toLowerCase();
+              const isToggling = togglingIds.has(monitor.id);
+              const detailPath = `/clients/${encodeURIComponent(clientId)}/monitors/${encodeURIComponent(monitor.id)}`;
+              const sslDays = monitor.certificateInfo?.daysRemaining ?? null;
+              const sslWarn = monitor.certificateInfo?.valid === false || (sslDays !== null && sslDays <= 7);
+
+              return (
+                <li key={monitor.id} data-status={String(monitor.status || 'unknown').toLowerCase()}>
+                  <div className="client-monitor-row__main">
+                    <div className="client-monitor-row__title">
+                      <span className={`badge-method badge-method-${methodLower}`}>
+                        {monitor.method || 'GET'}
+                      </span>
+                      <Link to={detailPath} className="client-monitor-link">
+                        <strong>{monitor.name}</strong>
+                      </Link>
+                    </div>
+                    <a
+                      href={monitor.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="client-monitor-url"
+                    >
+                      <span>{monitor.url}</span>
+                      <ExternalLink size={12} aria-hidden="true" />
+                    </a>
+                    <div className="client-monitor-meta">
+                      {monitor.intervalSeconds != null && (
+                        <span>Every {monitor.intervalSeconds}s</span>
+                      )}
+                      {monitor.timeoutSeconds != null && (
+                        <span>{monitor.timeoutSeconds}s timeout</span>
+                      )}
+                      {monitor.lastCheckedAt && (
+                        <span>{formatRelativeTime(monitor.lastCheckedAt)}</span>
+                      )}
+                      {monitor.lastResponseTimeMs != null && (
+                        <span>{monitor.lastResponseTimeMs} ms</span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="client-monitor-row__status">
+                    <StatusBadge status={monitor.status} />
+                    <span className={`client-ssl-days${sslWarn ? ' is-warn' : ''}`}>
+                      SSL · {sslDaysLabel(sslDays)}
+                    </span>
+                  </div>
+
+                  <div className="client-monitor-row__actions">
+                    <div className="client-monitor-toggle">
+                      <ToggleSwitch
+                        checked={monitor.enabled !== false}
+                        onChange={(nextChecked) => handleToggleEnabled(monitor, nextChecked)}
+                        disabled={isToggling}
+                        ariaLabel={`Toggle ${monitor.name}`}
+                      />
+                      {isToggling && <Loader2 size={14} className="spin" aria-hidden="true" />}
+                    </div>
+
+                    <button
+                      type="button"
+                      className="icon-action-btn"
+                      onClick={() => handleEditMonitorClick(monitor)}
+                      title="Edit monitor"
+                      aria-label={`Edit ${monitor.name}`}
+                    >
+                      <Pencil size={15} aria-hidden="true" />
+                    </button>
+
+                    <button
+                      type="button"
+                      className="icon-action-btn btn-danger"
+                      onClick={() => setMonitorToDelete(monitor)}
+                      title="Delete monitor"
+                      aria-label={`Delete ${monitor.name}`}
+                    >
+                      <Trash2 size={15} aria-hidden="true" />
+                    </button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
         )}
       </section>
 
@@ -717,6 +794,7 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
       </section>
 
       <StatusPageSettings
+        key={clientId}
         clientId={clientId}
         clientName={client.name}
         statusPage={statusPage}
@@ -751,11 +829,34 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
         isLoading={deleting}
       />
 
-      {wizardOpen && (
-        <MonitorWizard
+      <ConfirmModal
+        isOpen={Boolean(monitorToDelete)}
+        onClose={() => {
+          if (!isDeletingMonitor) setMonitorToDelete(null);
+        }}
+        onConfirm={handleConfirmDeleteMonitor}
+        title="Delete Monitor"
+        message={
+          monitorToDelete
+            ? `Are you sure you want to permanently delete "${monitorToDelete.name}" (${monitorToDelete.url})? All associated health check history will be permanently deleted. This action cannot be undone.`
+            : 'Are you sure you want to proceed?'
+        }
+        confirmText="Delete Monitor"
+        confirmVariant="danger"
+        isLoading={isDeletingMonitor}
+      />
+
+      {monitorModalOpen && (
+        <MonitorModal
+          key={editingMonitor ? editingMonitor.id : 'create'}
+          isOpen={monitorModalOpen}
+          onClose={() => {
+            setMonitorModalOpen(false);
+            setEditingMonitor(null);
+          }}
+          onSuccess={handleSaveMonitor}
           clientId={clientId}
-          onClose={() => setWizardOpen(false)}
-          onSaved={addMonitor}
+          initialMonitor={editingMonitor}
         />
       )}
     </section>

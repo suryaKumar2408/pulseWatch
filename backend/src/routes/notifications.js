@@ -375,6 +375,7 @@ router.get('/', requireWorkspacePermission('notification:read'), validateRequest
         monitor: {
           select: {
             id: true,
+            clientId: true,
             name: true,
             url: true,
           },

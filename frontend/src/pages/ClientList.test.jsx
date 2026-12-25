@@ -23,9 +23,9 @@ vi.mock('../hooks/useAuth', () => ({
 }));
 
 const clients = [
-  { id: 'c-up', name: 'Zed Studio', currentStatus: 'UP', openIncidents: 0, lowestSslDays: 40 },
-  { id: 'c-down', name: 'Patel Dental', currentStatus: 'DOWN', openIncidents: 1, lowestSslDays: 5 },
-  { id: 'c-up-2', name: 'Acme', currentStatus: 'UP', openIncidents: 0, lowestSslDays: null },
+  { id: 'c-up', name: 'Zed Studio', currentStatus: 'UP', totalMonitors: 3, downMonitors: 0, openIncidents: 0, lowestSslDays: 40 },
+  { id: 'c-down', name: 'Patel Dental', currentStatus: 'DOWN', totalMonitors: 4, downMonitors: 2, openIncidents: 1, lowestSslDays: 5 },
+  { id: 'c-up-2', name: 'Acme', currentStatus: 'UP', totalMonitors: 1, downMonitors: 0, openIncidents: 0, lowestSslDays: null },
 ];
 
 function renderList() {
@@ -73,21 +73,28 @@ describe('client list', () => {
     expect(await screen.findByText('2 clients monitored. All responding.')).toBeInTheDocument();
   });
 
-  it('shows a text status on every card', async () => {
+  it('shows status, total monitors, and down monitors on every card', async () => {
     api.get.mockResolvedValue({ data: { data: clients } });
     renderList();
 
-    const card = await screen.findByRole('link', { name: /Patel Dental/ });
-    expect(within(card).getByText('Down')).toBeInTheDocument();
-    expect(within(card).getByText('1 open incident')).toBeInTheDocument();
+    const downCard = await screen.findByRole('link', { name: /Patel Dental/ });
+    expect(within(downCard).getByText('Down')).toBeInTheDocument();
+    expect(within(downCard).getByText('4 monitors')).toBeInTheDocument();
+    expect(within(downCard).getByText('2 down')).toBeInTheDocument();
+    expect(within(downCard).getByText('1 open incident')).toBeInTheDocument();
+
+    const upCard = screen.getByRole('link', { name: /Acme/ });
+    expect(within(upCard).getByText('1 monitor')).toBeInTheDocument();
+    expect(within(upCard).getByText('0 down')).toBeInTheDocument();
   });
 
-  it('shows an empty state without calling protected APIs when logged out', async () => {
+  it('shows "Add your first client" when there are no clients or when logged out', async () => {
     authState.user = null;
     authState.isAuthenticated = false;
     renderList();
 
-    expect(await screen.findByText('No clients yet')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Add your first client' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add your first client' })).toBeInTheDocument();
     expect(screen.getByText('Add your first client to start monitoring.')).toBeInTheDocument();
     expect(api.get).not.toHaveBeenCalled();
   });

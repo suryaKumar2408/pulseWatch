@@ -1,5 +1,6 @@
 'use strict';
 
+const config = require('../config');
 const { getDb } = require('../lib/db');
 const logger = require('../lib/logger');
 const { runMonthlyReports } = require('../reports/monthlyReportService');
@@ -11,6 +12,7 @@ class MonthlyReportScheduler {
     this.db = options.db ?? null;
     this.runReports = options.runReports ?? runMonthlyReports;
     this.tickIntervalMs = options.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
+    this.enabled = options.enabled ?? config.ENABLE_MONTHLY_REPORT_EMAILS;
     this.now = options.now ?? (() => new Date());
     this.logger = options.logger ?? logger;
     this.timer = null;
@@ -18,6 +20,10 @@ class MonthlyReportScheduler {
   }
 
   start() {
+    if (!this.enabled) {
+      this.logger.info('Monthly report email scheduler is disabled');
+      return;
+    }
     if (this.timer) return;
     this.tick().catch((error) => {
       this.logger.error({ err: error }, 'Initial monthly report scheduler tick failed');
@@ -39,6 +45,7 @@ class MonthlyReportScheduler {
   }
 
   async tick(now = this.now()) {
+    if (!this.enabled) return { disabled: true, due: false, attempted: 0, sent: 0 };
     if (this.activeTickPromise) return { skipped: true };
     const tickNow = new Date(now);
     this.activeTickPromise = Promise.resolve().then(() => this.runReports({

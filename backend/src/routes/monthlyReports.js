@@ -2,6 +2,7 @@
 
 const { Router } = require('express');
 const { z } = require('zod');
+const config = require('../config');
 const { getDb } = require('../lib/db');
 const { requireAuth } = require('../middleware/auth');
 const { createError } = require('../middleware/errorHandler');
@@ -49,14 +50,16 @@ router.get(
     });
     if (!client) throw createError('Client not found', 404, 'NOT_FOUND');
 
+    const now = new Date();
     const query = reportQuerySchema.parse(req.query);
     const period = query.year === undefined
-      ? getMonthlyReportPeriod()
+      ? getMonthlyReportPeriod(now)
       : getCalendarMonthPeriod(query.year, query.month);
+    const isMonthToDate = period.from < now && now < period.to;
     const { report } = await loadClientReport(req.db, {
       id: client.id,
       workspaceId: req.workspaceId,
-    }, period);
+    }, period, now);
     return res.json({
       data: {
         client,
@@ -68,6 +71,7 @@ router.get(
           from: period.from.toISOString(),
           to: period.to.toISOString(),
           timezone: period.timezone,
+          isMonthToDate,
         },
         report,
       },
@@ -84,6 +88,9 @@ router.patch(
   validateRequest({ params: clientIdParamsSchema, body: reportSettingsSchema }),
   async (req, res) => {
     const data = reportSettingsSchema.parse(req.body);
+    if (data.enabled && !config.ENABLE_MONTHLY_REPORT_EMAILS) {
+      throw createError('Email reports are coming soon', 503, 'COMING_SOON');
+    }
     const client = await req.db.client.findFirst({
       where: { id: req.params.id },
       select: { id: true, contactEmail: true },
@@ -110,6 +117,9 @@ router.post(
   requireWorkspacePermission('report:manage'),
   validateRequest({ params: clientIdParamsSchema, body: reportQuerySchema }),
   async (req, res) => {
+    if (!config.ENABLE_MONTHLY_REPORT_EMAILS) {
+      throw createError('Email reports are coming soon', 503, 'COMING_SOON');
+    }
     const client = await req.db.client.findFirst({
       where: { id: req.params.id },
       select: { id: true },

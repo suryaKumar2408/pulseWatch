@@ -36,7 +36,7 @@ const monitorBaseSchema = z.object({
     .url('Must be a valid URL')
     .refine(isAllowedScheme, 'URL must use http or https'),
 
-  clientId: z.string().min(1).max(128).optional(),
+  clientId: z.string({ required_error: 'Client is required' }).trim().min(1, 'Client is required').max(128),
 
   method: z.enum(HTTP_METHODS, {
     errorMap: () => ({ message: `Method must be one of: ${HTTP_METHODS.join(', ')}` }),
@@ -158,6 +158,8 @@ const listMonitorsSchema = z.object({
     .enum(['true', 'false'])
     .transform((v) => v === 'true')
     .optional(),
+
+  clientId: z.string().trim().min(1).max(128).optional(),
 
   sort: z.enum(MONITOR_SORT_FIELDS).default('createdAt'),
 

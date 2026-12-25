@@ -448,7 +448,9 @@ export default function Analytics() {
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
             <Link
-              to={`/monitors/${activeMonitorObj.id}`}
+              to={activeMonitorObj.clientId
+                ? `/clients/${encodeURIComponent(activeMonitorObj.clientId)}/monitors/${encodeURIComponent(activeMonitorObj.id)}`
+                : `/monitors/${encodeURIComponent(activeMonitorObj.id)}`}
               className="btn btn-secondary"
               style={{ fontSize: 'var(--text-xs)', padding: '4px 10px', textDecoration: 'none' }}
             >
@@ -879,8 +881,8 @@ export default function Analytics() {
                         icon={Server}
                         title="No monitors found"
                         description="Configure your first monitor to start generating real-time analytics."
-                        actionText="Go to Monitors"
-                        onAction={() => window.location.assign('/monitors')}
+                        actionText="Go to Clients"
+                        onAction={() => window.location.assign('/clients')}
                       />
                     </td>
                   </tr>
@@ -898,7 +900,12 @@ export default function Analytics() {
                         <td>
                           <div className="monitor-target-cell">
                             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                              <Link to={`/monitors/${m.id}`} className="monitor-name-link">
+                              <Link
+                                to={m.clientId
+                                  ? `/clients/${encodeURIComponent(m.clientId)}/monitors/${encodeURIComponent(m.id)}`
+                                  : `/monitors/${encodeURIComponent(m.id)}`}
+                                className="monitor-name-link"
+                              >
                                 {m.name}
                               </Link>
                               <StatusBadge status={m.status} size="sm" showDot />
@@ -1112,7 +1119,9 @@ export default function Analytics() {
               </div>
 
               <Link
-                to={`/monitors/${selectedScope}`}
+                to={activeMonitorObj?.clientId
+                  ? `/clients/${encodeURIComponent(activeMonitorObj.clientId)}/monitors/${encodeURIComponent(selectedScope)}`
+                  : `/monitors/${encodeURIComponent(selectedScope)}`}
                 className="btn btn-secondary"
                 style={{
                   padding: '4px 12px',

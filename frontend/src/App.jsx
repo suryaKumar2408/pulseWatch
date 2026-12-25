@@ -9,8 +9,8 @@ import ProtectedRoute from './components/ProtectedRoute';
 import Layout from './components/Layout';
 
 const LandingPage = lazy(() => import('./pages/LandingPage.jsx'));
-const Monitors = lazy(() => import('./pages/Monitors.jsx'));
 const MonitorDetail = lazy(() => import('./pages/MonitorDetail.jsx'));
+const LegacyMonitorRedirect = lazy(() => import('./components/LegacyMonitorRedirect.jsx'));
 const Incidents = lazy(() => import('./pages/Incidents.jsx'));
 const Analytics = lazy(() => import('./pages/Analytics.jsx'));
 const MonthlyReports = lazy(() => import('./pages/MonthlyReports.jsx'));
@@ -64,8 +64,9 @@ export default function App() {
               <Route element={<ProtectedRoute />}>
                 <Route element={<Layout />}>
                   <Route path="/clients/:id" element={<Clients />} />
-                  <Route path="/monitors" element={<Monitors />} />
-                  <Route path="/monitors/:id" element={<MonitorDetail />} />
+                  <Route path="/clients/:clientId/monitors/:monitorId" element={<MonitorDetail />} />
+                  <Route path="/monitors" element={<Navigate to="/clients" replace />} />
+                  <Route path="/monitors/:id" element={<LegacyMonitorRedirect />} />
                   <Route path="/incidents" element={<Incidents />} />
                   <Route path="/analytics" element={<Analytics />} />
                   <Route path="/reports" element={<MonthlyReports />} />
