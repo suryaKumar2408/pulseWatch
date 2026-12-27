@@ -50,16 +50,16 @@ describe('landing page', () => {
     expect(screen.getByRole('heading', { name: 'Hear it from Downhint, not from your client.' })).toBeInTheDocument();
   });
 
-  it('hides Login links and points calls to action at the app home page', () => {
+  it('hides Login links and points calls to action at the app hostname', () => {
     renderLanding();
 
     expect(screen.queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Start free' })).toHaveAttribute('href', '/clients');
+    expect(screen.getByRole('link', { name: 'Start free' })).toHaveAttribute('href', 'https://app.downhint.tech');
     const signupLinks = screen.getAllByRole('link', { name: 'Add your first client' });
     expect(signupLinks).toHaveLength(2);
-    signupLinks.forEach((link) => expect(link).toHaveAttribute('href', '/clients'));
+    signupLinks.forEach((link) => expect(link).toHaveAttribute('href', 'https://app.downhint.tech'));
     expect(screen.getByRole('link', { name: 'Get early access' }))
-      .toHaveAttribute('href', '/clients');
+      .toHaveAttribute('href', 'https://app.downhint.tech');
     expect(screen.getByText('Free during early access')).toBeInTheDocument();
     expect(screen.getByText("₹499/month later. We'll tell you before anything is charged.")).toBeInTheDocument();
     expect(screen.getByText('Up to 100 monitors per workspace.')).toBeInTheDocument();

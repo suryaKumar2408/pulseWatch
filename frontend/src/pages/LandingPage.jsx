@@ -6,10 +6,11 @@ import {
   CircleAlert,
   FileText,
 } from 'lucide-react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import { BRAND } from '../config/brand.js';
 import { LANDING_CONTENT } from '../content/landing.js';
 import { useAuth } from '../hooks/useAuth';
+import { APP_ORIGIN, isMarketingHost } from '../lib/host.js';
 import {
   Button,
   Card,
@@ -23,7 +24,6 @@ import {
   useIsCoarsePointer,
   usePrefersReducedMotion,
 } from '../components/dh/hooks.js';
-import { navigateWithLandingTransition } from './routeTransitions.js';
 import HeroMonitorLoop from '../components/HeroMonitorLoop.jsx';
 import '../styles/dh-theme.css';
 import '../styles/dh-fonts.css';
@@ -114,22 +114,6 @@ function useRippleAfterInteraction(enabled) {
   }, [enabled]);
 
   return ready;
-}
-
-function LandingRouteLink({ to, onClick, ...props }) {
-  const navigate = useNavigate();
-  const prefersReducedMotion = usePrefersReducedMotion();
-  const handleClick = (event) => {
-    onClick?.(event);
-    navigateWithLandingTransition({
-      event,
-      to,
-      navigate,
-      prefersReducedMotion,
-    });
-  };
-
-  return <Link to={to} {...props} onClick={handleClick} />;
 }
 
 function HeadingLines({
@@ -271,7 +255,7 @@ function Header() {
           </LandingRouteLink>
           */}
           {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-          <Button as={LandingRouteLink} to="/clients">
+          <Button as="a" href={APP_ORIGIN}>
             {LANDING_CONTENT.navigation.start}
           </Button>
         </div>
@@ -356,7 +340,7 @@ function Hero({ heroVisualRef, prefersReducedMotion, isCoarsePointer }) {
           <p className="dh-hero-description">{content.description}</p>
           <div className="dh-hero-actions">
             {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-            <Button as={LandingRouteLink} to="/clients">
+            <Button as="a" href={APP_ORIGIN}>
               {content.primaryAction}
               <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
             </Button>
@@ -760,7 +744,7 @@ function Pricing() {
             </ul>
           </div>
           {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-          <Button as={LandingRouteLink} to="/clients">
+          <Button as="a" href={APP_ORIGIN}>
             {content.action}
             <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
           </Button>
@@ -836,7 +820,7 @@ function Closing() {
           <p className="dh-closing-description">{content.description}</p>
         </div>
         {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-        <Button as={LandingRouteLink} to="/clients">
+        <Button as="a" href={APP_ORIGIN}>
           {content.action}
           <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
         </Button>
@@ -891,7 +875,7 @@ export default function LandingPage() {
     return () => window.clearTimeout(timeout);
   }, [prefersReducedMotion, rippleReady]);
 
-  if (!authLoading && user) {
+  if (!isMarketingHost() && !authLoading && user) {
     return <Navigate to="/dashboard" replace />;
   }
 
