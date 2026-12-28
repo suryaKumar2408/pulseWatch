@@ -51,7 +51,7 @@ describe('brand configuration', () => {
     expect(BRAND).toEqual({
       name: 'Downhint',
       tagline: "Know when it's down.",
-      domain: 'downhint.live',
+      domain: 'downhint.tech',
     });
   });
 

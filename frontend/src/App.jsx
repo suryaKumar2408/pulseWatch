@@ -25,6 +25,8 @@ const Settings = lazy(() => import('./pages/Settings.jsx'));
 const Clients = lazy(() => import('./pages/Clients.jsx'));
 const StatusPage = lazy(() => import('./pages/StatusPage.jsx'));
 const DemoStatusPage = lazy(() => import('./pages/DemoStatusPage.jsx'));
+const Privacy = lazy(() => import('./pages/LegalPages.jsx').then((module) => ({ default: module.Privacy })));
+const Terms = lazy(() => import('./pages/LegalPages.jsx').then((module) => ({ default: module.Terms })));
 const DevThemePreview = import.meta.env.DEV
   ? lazy(() => import('./pages/DevThemePreview.jsx'))
   : null;
@@ -116,6 +118,8 @@ export default function App() {
             {marketingHost ? (
               <Routes>
                 <Route path="/" element={<LandingPage />} />
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/terms" element={<Terms />} />
                 <Route path="/status/demo" element={<DemoStatusPage />} />
                 <Route path="/status/:slug" element={<StatusPage />} />
                 <Route path="*" element={<RedirectToApp />} />
@@ -124,6 +128,8 @@ export default function App() {
               <Routes>
                 <Route path="/" element={appHost ? <AppRootGate /> : <LandingPage />} />
                 {import.meta.env.DEV && <Route path="/dev/theme" element={<DevThemePreview />} />}
+                <Route path="/privacy" element={<Privacy />} />
+                <Route path="/terms" element={<Terms />} />
                 <Route path="/status/demo" element={<DemoStatusPage />} />
                 <Route path="/status/:slug" element={<StatusPage />} />
 

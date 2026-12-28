@@ -161,6 +161,85 @@ describe('hostname-split routing', () => {
     },
   );
 
+  it.each(['downhint.tech', 'www.downhint.tech', 'app.downhint.tech', 'localhost'])(
+    'keeps /privacy and /terms public on %s without redirecting',
+    async (hostname) => {
+      const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+      const { replace } = setHostname(hostname);
+      mockAuthUser(null);
+
+      try {
+        const privacyRender = render(
+          <MemoryRouter initialEntries={['/privacy']}>
+            <App />
+          </MemoryRouter>,
+        );
+
+        expect(
+          await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' }),
+        ).toBeInTheDocument();
+        expect(screen.getByText('Last updated: 28 December 2026')).toBeInTheDocument();
+        expect(screen.getByRole('link', { name: 'suryashukla2408@gmail.com' })).toHaveAttribute(
+          'href',
+          'mailto:suryashukla2408@gmail.com',
+        );
+        expect(replace).not.toHaveBeenCalled();
+        privacyRender.unmount();
+
+        render(
+          <MemoryRouter initialEntries={['/terms']}>
+            <App />
+          </MemoryRouter>,
+        );
+
+        expect(
+          await screen.findByRole('heading', { level: 1, name: 'Terms of Service' }),
+        ).toBeInTheDocument();
+        expect(replace).not.toHaveBeenCalled();
+      } finally {
+        scrollToSpy.mockRestore();
+      }
+    },
+  );
+
+  it('navigates from landing page footer links to Privacy and Terms without redirecting and fixes footer domain', async () => {
+    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const { replace } = setHostname('downhint.tech');
+    mockAuthUser(null);
+
+    try {
+      render(
+        <MemoryRouter initialEntries={['/']}>
+          <App />
+        </MemoryRouter>,
+      );
+
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Know before your client calls.' }),
+      ).toBeInTheDocument();
+      expect(screen.getByText('Downhint at downhint.tech')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('link', { name: 'Privacy' }));
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Privacy Policy' }),
+      ).toBeInTheDocument();
+      expect(replace).not.toHaveBeenCalled();
+
+      fireEvent.click(screen.getByRole('link', { name: 'Back to Downhint' }));
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Know before your client calls.' }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('link', { name: 'Terms' }));
+      expect(
+        await screen.findByRole('heading', { level: 1, name: 'Terms of Service' }),
+      ).toBeInTheDocument();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      scrollToSpy.mockRestore();
+    }
+  });
+
   it('adds a noindex robots meta tag on app.downhint.tech and removes it on unmount', () => {
     setHostname('app.downhint.tech');
     mockAuthUser(null);
