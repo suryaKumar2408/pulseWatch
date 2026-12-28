@@ -53,6 +53,7 @@ const routeMounts = [
  */
 function createApp() {
   const app = express();
+  app.set('trust proxy', 1);
 
   // Assign IDs before any middleware can reject a request.
   app.use(requestIdMiddleware);
