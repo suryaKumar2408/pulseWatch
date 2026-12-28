@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import api, { AUTH_UNAUTHORIZED_EVENT } from '../lib/api';
+import { consumeOAuthSignInFlag, trackEvent } from '../utils/analytics.js';
 import { AuthContext } from './authContext';
 
 export { AuthContext };
@@ -29,9 +30,13 @@ export function AuthProvider({ children }) {
         const { data } = await api.get('/api/v1/auth/me');
         if (active) {
           setUser(data.data.user);
+          if (consumeOAuthSignInFlag()) {
+            trackEvent('user_signed_in');
+          }
         }
       } catch {
         if (active) {
+          consumeOAuthSignInFlag();
           setUser(null);
         }
       } finally {

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { GoogleIcon } from './OAuthButtons';
+import { markOAuthSignInStart } from '../utils/analytics.js';
 import './AuthModal.css';
 
 const DEFAULT_MESSAGE = 'To add a client or create a monitor, you have to sign up or log in.';
@@ -96,6 +97,7 @@ export default function AuthModal({
           <a
             href={googleAuthUrl}
             className="auth-modal__google-btn"
+            onClick={markOAuthSignInStart}
           >
             <GoogleIcon />
             <span>Continue with Google</span>

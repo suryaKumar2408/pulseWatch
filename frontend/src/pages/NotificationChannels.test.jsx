@@ -202,4 +202,71 @@ describe('NotificationChannels', () => {
     expect(screen.queryByText(secretMarker)).not.toBeInTheDocument();
     expect(screen.queryByText('[REDACTED]')).not.toBeInTheDocument();
   });
+
+  it('does not send telegram_connected when already linked on load', async () => {
+    const track = vi.fn();
+    window.umami = { track };
+    mockInitialData([], [], {
+      configured: true,
+      connected: true,
+      botUsername: 'DownhintBot',
+      channel: { id: 'tg-1', name: 'Telegram', channel: 'TELEGRAM', recipient: '123456' },
+    });
+
+    render(<NotificationChannels />);
+    await screen.findByRole('button', { name: 'Disconnect' });
+    expect(track).not.toHaveBeenCalled();
+    delete window.umami;
+  });
+
+  it('sends telegram_connected once when polling transitions from not linked to linked', async () => {
+    const openSpy = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const track = vi.fn();
+    window.umami = { track };
+    try {
+      let connected = false;
+      api.get.mockImplementation((path) => {
+        if (path === '/api/v1/notifications/channels') {
+          return Promise.resolve({ data: { data: [] } });
+        }
+        if (path === '/api/v1/notifications?limit=100') {
+          return Promise.resolve({ data: { data: [] } });
+        }
+        if (path === '/api/v1/notifications/telegram/status') {
+          return Promise.resolve({
+            data: {
+              data: {
+                configured: true,
+                connected,
+                botUsername: 'DownhintBot',
+                channel: connected ? { id: 'tg-1', name: 'Telegram', channel: 'TELEGRAM', recipient: '123456' } : null,
+              },
+            },
+          });
+        }
+        return Promise.reject(new Error(`Unexpected API request: ${path}`));
+      });
+      api.post.mockResolvedValueOnce({
+        data: {
+          data: {
+            code: 'abc123',
+            url: 'https://t.me/DownhintBot?start=abc123',
+            expiresAt: new Date(Date.now() + 600_000).toISOString(),
+          },
+        },
+      });
+
+      render(<NotificationChannels />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Connect Telegram' }));
+      await waitFor(() => expect(api.post).toHaveBeenCalledWith('/api/v1/notifications/telegram/connect'));
+      expect(track).not.toHaveBeenCalled();
+
+      connected = true;
+      await waitFor(() => expect(track).toHaveBeenCalledWith('telegram_connected'), { timeout: 5000 });
+      expect(track).toHaveBeenCalledTimes(1);
+    } finally {
+      openSpy.mockRestore();
+      delete window.umami;
+    }
+  });
 });

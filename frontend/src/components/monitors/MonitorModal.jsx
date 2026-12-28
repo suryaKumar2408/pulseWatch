@@ -3,6 +3,7 @@ import { Activity, AlertCircle, AlertTriangle, CheckCircle2, Globe, Loader2, X }
 import api from '../../lib/api';
 import ToggleSwitch from '../ui/ToggleSwitch';
 import { BRAND } from '../../config/brand.js';
+import { trackEvent } from '../../utils/analytics.js';
 
 const HTTP_METHODS = ['GET', 'HEAD'];
 
@@ -400,6 +401,10 @@ export default function MonitorModal({
       const response = isEditing
         ? await api.patch(`/api/v1/monitors/${initialMonitor.id}`, payload)
         : await api.post('/api/v1/monitors', payload);
+
+      if (!isEditing) {
+        trackEvent('monitor_created', { type: preset });
+      }
 
       const saved = response.data?.data;
       if (onSuccess) {

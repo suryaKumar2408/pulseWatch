@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import api from '../lib/api';
 import SandTimer from '../components/SandTimer';
+import { trackEvent } from '../utils/analytics.js';
 import './NotificationChannels.css';
 
 const CHANNEL_LABELS = {
@@ -97,6 +98,8 @@ export default function NotificationChannels({ variant = 'plain', between = null
   const [deletingId, setDeletingId] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const telegramWasConnectedRef = useRef(null);
+  const telegramTrackedRef = useRef(false);
 
   useEffect(() => {
     let active = true;
@@ -111,6 +114,9 @@ export default function NotificationChannels({ variant = 'plain', between = null
         setNotifications(notificationResponse.data.data || []);
         if (telegramResponse?.data?.data) {
           setTelegramStatus(telegramResponse.data.data);
+          telegramWasConnectedRef.current = Boolean(telegramResponse.data.data.connected);
+        } else {
+          telegramWasConnectedRef.current = false;
         }
       })
       .catch((requestError) => {
@@ -140,6 +146,11 @@ export default function NotificationChannels({ variant = 'plain', between = null
         if (!active) return;
         const nextStatus = tgRes?.data?.data;
         if (nextStatus?.connected) {
+          if (telegramWasConnectedRef.current === false && !telegramTrackedRef.current) {
+            telegramTrackedRef.current = true;
+            trackEvent('telegram_connected');
+          }
+          telegramWasConnectedRef.current = true;
           setTelegramStatus(nextStatus);
           setChannels(chRes?.data?.data || []);
           setTelegramLink(null);
@@ -195,6 +206,7 @@ export default function NotificationChannels({ variant = 'plain', between = null
     setMessage('');
     try {
       await api.delete('/api/v1/notifications/telegram');
+      telegramWasConnectedRef.current = false;
       setTelegramStatus((current) => ({ ...current, connected: false, channel: null }));
       setTelegramLink(null);
       setChannels((current) => current.filter((item) => item.channel !== 'TELEGRAM'));

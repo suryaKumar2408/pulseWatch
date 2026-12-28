@@ -54,4 +54,35 @@ describe('cookie-backed authentication state', () => {
     await waitFor(() => expect(screen.getByText('true')).toBeInTheDocument());
     expect(setItem).not.toHaveBeenCalledWith('pw_token', expect.anything());
   });
+
+  it('sends user_signed_in once after Google sign-in and not on refresh or existing session', async () => {
+    const track = vi.fn();
+    window.umami = { track };
+    sessionStorage.setItem('dh_oauth_signin_pending', '1');
+    api.get.mockResolvedValue({ data: { data: { user: { id: 'user-1', email: 'user@example.com' } } } });
+
+    const first = render(<AuthProvider><AuthProbe /></AuthProvider>);
+    await waitFor(() => expect(track).toHaveBeenCalledWith('user_signed_in'));
+    expect(track).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('dh_oauth_signin_pending')).toBeNull();
+    first.unmount();
+
+    // Simulated refresh / existing session without flag
+    render(<AuthProvider><AuthProbe /></AuthProvider>);
+    await waitFor(() => expect(screen.getByText('user@example.com')).toBeInTheDocument());
+    expect(track).toHaveBeenCalledTimes(1);
+    delete window.umami;
+  });
+
+  it('does not send user_signed_in when session check fails after starting OAuth', async () => {
+    const track = vi.fn();
+    window.umami = { track };
+    sessionStorage.setItem('dh_oauth_signin_pending', '1');
+    api.get.mockRejectedValue(new Error('oauth failed'));
+
+    render(<AuthProvider><AuthProbe /></AuthProvider>);
+    await waitFor(() => expect(sessionStorage.getItem('dh_oauth_signin_pending')).toBeNull());
+    expect(track).not.toHaveBeenCalled();
+    delete window.umami;
+  });
 });

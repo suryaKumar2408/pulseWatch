@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
 import { Button } from './dh/primitives.jsx';
+import { markOAuthSignInStart } from '../utils/analytics.js';
 
 const PROVIDER_LABELS = { google: 'Google', github: 'GitHub' };
 
@@ -70,6 +71,7 @@ export default function OAuthButtons() {
           variant="secondary"
           className="dh-auth__oauth-btn"
           href={`${baseUrl}/api/v1/auth/oauth/${provider}`}
+          onClick={provider === 'google' ? markOAuthSignInStart : undefined}
         >
           {provider === 'google' && <GoogleIcon />}
           <span>Continue with {PROVIDER_LABELS[provider]}</span>

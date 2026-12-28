@@ -26,6 +26,7 @@ import AuthModal from '../components/AuthModal';
 import MonitorModal from '../components/monitors/MonitorModal';
 import SandTimer from '../components/SandTimer';
 import { useRequireAuth } from '../hooks/useRequireAuth';
+import { trackEvent } from '../utils/analytics.js';
 import StatusPageSettings from './StatusPageSettings';
 import ClientMaintenance from './ClientMaintenance';
 import './Clients.css';
@@ -267,7 +268,15 @@ function ClientList({ onAddClient, authLoading, isAuthenticated }) {
         <div className="clients-empty">
           <h2>Add your first client</h2>
           <p>Add your first client to start monitoring.</p>
-          <button type="button" className="btn btn-primary" onClick={onAddClient} disabled={authLoading}>
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={() => {
+              trackEvent('cta_click', { location: 'clients_empty' });
+              onAddClient();
+            }}
+            disabled={authLoading}
+          >
             <Plus size={16} aria-hidden="true" />
             Add your first client
           </button>
@@ -316,6 +325,7 @@ function AddClientDialog({ onClose, onCreated }) {
     setError('');
     try {
       const { data } = await api.post('/api/clients', { name: trimmedName });
+      trackEvent('client_created');
       onCreated(data.data);
     } catch (requestError) {
       setError(getErrorMessage(requestError, 'Could not create this client.'));

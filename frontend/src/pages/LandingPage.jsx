@@ -11,6 +11,7 @@ import { BRAND } from '../config/brand.js';
 import { LANDING_CONTENT } from '../content/landing.js';
 import { useAuth } from '../hooks/useAuth';
 import { APP_ORIGIN, isMarketingHost } from '../lib/host.js';
+import { trackEvent } from '../utils/analytics.js';
 import {
   Button,
   Card,
@@ -255,7 +256,7 @@ function Header() {
           </LandingRouteLink>
           */}
           {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-          <Button as="a" href={APP_ORIGIN}>
+          <Button as="a" href={APP_ORIGIN} onClick={() => trackEvent('cta_click', { location: 'nav' })}>
             {LANDING_CONTENT.navigation.start}
           </Button>
         </div>
@@ -340,7 +341,7 @@ function Hero({ heroVisualRef, prefersReducedMotion, isCoarsePointer }) {
           <p className="dh-hero-description">{content.description}</p>
           <div className="dh-hero-actions">
             {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-            <Button as="a" href={APP_ORIGIN}>
+            <Button as="a" href={APP_ORIGIN} onClick={() => trackEvent('cta_click', { location: 'hero' })}>
               {content.primaryAction}
               <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
             </Button>
@@ -744,7 +745,7 @@ function Pricing() {
             </ul>
           </div>
           {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-          <Button as="a" href={APP_ORIGIN}>
+          <Button as="a" href={APP_ORIGIN} onClick={() => trackEvent('cta_click', { location: 'pricing' })}>
             {content.action}
             <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
           </Button>
@@ -820,7 +821,7 @@ function Closing() {
           <p className="dh-closing-description">{content.description}</p>
         </div>
         {/* AUTH_PAGES_DISABLED: route directly to app home page (/clients) */}
-        <Button as="a" href={APP_ORIGIN}>
+        <Button as="a" href={APP_ORIGIN} onClick={() => trackEvent('cta_click', { location: 'closing' })}>
           {content.action}
           <ArrowRight size={17} strokeWidth={1.5} aria-hidden="true" />
         </Button>
