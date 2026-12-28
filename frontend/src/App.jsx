@@ -1,11 +1,11 @@
 import { lazy, Suspense, useEffect } from 'react';
 import frauncesDisplayUrl from '@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2?url';
-import { Loader2 } from 'lucide-react';
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext.jsx';
 import { ToastProvider } from './context/ToastContext';
 import { useAuth } from './hooks/useAuth';
 import { buildAppUrl, isAppHost, isMarketingHost } from './lib/host.js';
+import SandTimer from './components/SandTimer.jsx';
 import ProtectedRoute from './components/ProtectedRoute';
 // AUTH_PAGES_DISABLED: temporarily disabled standalone Login and Register routes
 // import PublicOnlyRoute from './components/PublicOnlyRoute';
@@ -74,22 +74,7 @@ function AppRootGate() {
   const authenticated = isAuthenticated !== undefined ? isAuthenticated : Boolean(user);
 
   if (authLoading) {
-    return (
-      <div style={{
-        display: 'flex',
-        flexDirection: 'column',
-        alignItems: 'center',
-        justifyContent: 'center',
-        minHeight: '100vh',
-        gap: 'var(--space-4)',
-        backgroundColor: 'var(--color-bg-primary)',
-      }}>
-        <Loader2 className="spin" size={32} style={{ color: 'var(--color-brand)' }} />
-        <span style={{ color: 'var(--color-text-muted)', fontSize: 'var(--text-sm)' }}>
-          Validating session...
-        </span>
-      </div>
-    );
+    return <SandTimer fullScreen />;
   }
 
   if (authenticated) {
@@ -127,7 +112,7 @@ export default function App() {
       )}
       <ToastProvider>
         <AuthProvider>
-          <Suspense fallback={<div role="status">Loading page</div>}>
+          <Suspense fallback={<SandTimer fullScreen />}>
             {marketingHost ? (
               <Routes>
                 <Route path="/" element={<LandingPage />} />

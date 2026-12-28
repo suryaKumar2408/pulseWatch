@@ -154,7 +154,7 @@ describe('Clients', () => {
     });
 
     renderClients();
-    fireEvent.click(screen.getByRole('button', { name: 'Add client' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Add client' }));
     fireEvent.change(screen.getByLabelText('Client name'), { target: { value: 'New client' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
 

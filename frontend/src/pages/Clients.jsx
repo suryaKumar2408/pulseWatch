@@ -24,6 +24,7 @@ import ConfirmModal from '../components/ui/ConfirmModal';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import AuthModal from '../components/AuthModal';
 import MonitorModal from '../components/monitors/MonitorModal';
+import SandTimer from '../components/SandTimer';
 import { useRequireAuth } from '../hooks/useRequireAuth';
 import StatusPageSettings from './StatusPageSettings';
 import ClientMaintenance from './ClientMaintenance';
@@ -220,6 +221,7 @@ function ClientList({ onAddClient, authLoading, isAuthenticated }) {
   const visibleClients = isAuthenticated ? clients : [];
   const visibleError = isAuthenticated ? error : '';
   const visibleLoading = authLoading || (isAuthenticated && loading);
+  if (visibleLoading) return <SandTimer label="Loading clients" />;
   const summary = summarizeClients(visibleClients);
   const sortedClients = sortClients(visibleClients);
 
@@ -229,7 +231,7 @@ function ClientList({ onAddClient, authLoading, isAuthenticated }) {
         <div>
           <h1 id="clients-title" className="dh-clients-title">Clients</h1>
           <p className="dh-clients-summary">
-            {visibleLoading || visibleClients.length === 0
+            {visibleClients.length === 0
               ? 'Keep an eye on every client website and service.'
               : summary.needAttention === 0
                 ? `${visibleClients.length} ${visibleClients.length === 1 ? 'client' : 'clients'} monitored. All responding.`
@@ -261,14 +263,7 @@ function ClientList({ onAddClient, authLoading, isAuthenticated }) {
         </div>
       )}
 
-      {visibleLoading ? (
-        <>
-          <p className="clients-loading" role="status">Loading clients…</p>
-          <div className="dh-clients-grid" aria-hidden="true">
-            {[0, 1, 2].map((index) => <span key={index} className="dh-client-skeleton" />)}
-          </div>
-        </>
-      ) : visibleClients.length === 0 && !visibleError ? (
+      {visibleClients.length === 0 && !visibleError ? (
         <div className="clients-empty">
           <h2>Add your first client</h2>
           <p>Add your first client to start monitoring.</p>
@@ -557,7 +552,7 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
     });
   }, [monitors, searchQuery, statusFilter]);
 
-  if (loading) return <p className="clients-loading" role="status">Loading client…</p>;
+  if (loading) return <SandTimer label="Loading client" />;
   if (error) {
     return (
       <section className="clients-page">

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../lib/api';
+import SandTimer from '../components/SandTimer';
 import { BRAND } from '../config/brand.js';
 import '../styles/dh-fonts.css';
 import './StatusPage.css';
@@ -90,7 +91,7 @@ export default function StatusPage() {
   }, [slug]);
 
   if (result.slug !== slug) {
-    return <main className="public-status-page"><p role="status">Loading status page…</p></main>;
+    return <main className="public-status-page"><SandTimer label="Loading status page" fullScreen /></main>;
   }
   if (result.error || !result.page) {
     return (

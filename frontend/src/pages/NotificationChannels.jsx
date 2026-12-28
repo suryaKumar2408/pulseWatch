@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import api from '../lib/api';
+import SandTimer from '../components/SandTimer';
 import './NotificationChannels.css';
 
 const CHANNEL_LABELS = {
@@ -558,7 +559,7 @@ export default function NotificationChannels({ variant = 'plain', between = null
               Choose where alerts are sent when a monitor goes down or recovers. Secrets are stored encrypted.
             </p>
             {loading
-              ? <p className="notification-loading" role="status">Loading alert channels…</p>
+              ? <SandTimer label="Loading alert channels" />
               : channelContent}
           </div>
         </section>
@@ -571,14 +572,14 @@ export default function NotificationChannels({ variant = 'plain', between = null
           </div>
           <div className="settings-section-body notification-delivery-log">
             <p className="notification-intro">Recent alert delivery attempts and any errors.</p>
-            {loading ? <p className="notification-empty">Loading delivery log…</p> : logContent}
+            {loading ? <SandTimer label="Loading delivery log" /> : logContent}
           </div>
         </section>
       </>
     );
   }
 
-  if (loading) return <p className="notification-loading" role="status">Loading alert channels…</p>;
+  if (loading) return <SandTimer label="Loading alert channels" />;
 
   return (
     <div className="notification-manager">

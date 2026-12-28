@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import api from '../lib/api';
+import SandTimer from '../components/SandTimer';
 import './ClientMaintenance.css';
 
 const DEFAULT_TIMEZONE = 'Asia/Kolkata';
@@ -164,7 +165,7 @@ export default function ClientMaintenance({ clientId }) {
       {error && <p className="client-maintenance-feedback is-error" role="alert">{error}</p>}
       {message && <p className="client-maintenance-feedback is-success" role="status">{message}</p>}
       {loading ? (
-        <p role="status">Loading maintenance windows…</p>
+        <SandTimer label="Loading maintenance windows" />
       ) : (
         <div className="client-maintenance-periods">
           <section aria-labelledby="upcoming-maintenance-title">

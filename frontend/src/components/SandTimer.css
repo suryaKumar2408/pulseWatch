@@ -1,0 +1,15 @@
+.dh-timer { display: grid; place-items: center; min-height: 70vh; width: 100%; }
+.dh-timer-full { min-height: 100vh; background: #E8E4D3; }
+.dh-timer svg { width: 120px; height: 168px; animation: dh-flip 3s ease-in-out infinite; }
+.dh-top { animation: dh-drain 3s linear infinite; }
+.dh-bottom { animation: dh-fill 3s linear infinite; }
+.dh-stream { stroke: #C99A50; stroke-width: 1.6; stroke-dasharray: 3 1.5; animation: dh-stream 3s linear infinite; }
+.dh-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@keyframes dh-drain { from { transform: translateY(0) } 85%, to { transform: translateY(38px) } }
+@keyframes dh-fill { from { transform: translateY(30px) } 85%, to { transform: translateY(0) } }
+@keyframes dh-stream { from { stroke-dashoffset: 18; opacity: 1 } 80% { opacity: 1 } 85%, to { stroke-dashoffset: 0; opacity: 0 } }
+@keyframes dh-flip { 0%, 85% { transform: rotate(0) } 100% { transform: rotate(180deg) } }
+@media (prefers-reduced-motion: reduce) {
+  .dh-timer svg, .dh-top, .dh-bottom, .dh-stream { animation: none; }
+  .dh-stream { display: none; }
+}

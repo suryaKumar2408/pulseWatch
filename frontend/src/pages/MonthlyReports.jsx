@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import api from '../lib/api';
 import StatCard from '../components/ui/StatCard';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
+import SandTimer from '../components/SandTimer';
 import './MonthlyReports.css';
 
 const DEFAULT_REPORT_TIMEZONE = 'Asia/Kolkata';
@@ -208,7 +209,7 @@ export default function MonthlyReports() {
           {error}
         </div>
       )}
-      {reportLoading && <div role="status">Loading report…</div>}
+      {reportLoading && <SandTimer label="Loading report" />}
       {!loading && !error && !clients.length && (
         <div className="empty-state">Create a client to view a monthly report.</div>
       )}
