@@ -14,6 +14,10 @@
       ]
     },
     {
+      "src": "/stats/api/send",
+      "dest": "https://gateway.umami.is/api/send"
+    },
+    {
       "src": "/stats/(.*)",
       "dest": "https://cloud.umami.is/$1"
     },
