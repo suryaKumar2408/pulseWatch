@@ -13,6 +13,10 @@
         }
       ]
     },
+    {
+      "src": "/stats/(.*)",
+      "dest": "https://cloud.umami.is/$1"
+    },
     { "handle": "filesystem" },
     { "src": "/(.*)", "dest": "/index.html" }
   ]
