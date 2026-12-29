@@ -63,6 +63,9 @@ describe('landing page', () => {
     expect(screen.getByText('Free during early access')).toBeInTheDocument();
     expect(screen.getByText("₹499/month later. We'll tell you before anything is charged.")).toBeInTheDocument();
     expect(screen.getByText('Up to 100 monitors per workspace.')).toBeInTheDocument();
+    expect(screen.getByText('SSL certificate checks')).toBeInTheDocument();
+    expect(screen.getByText('Email, Slack and webhook alerts')).toBeInTheDocument();
+    expect(screen.queryByText(/Certificates, coming soon/i)).not.toBeInTheDocument();
   });
 
   it('exposes FAQ answers through keyboard-focusable accordion buttons', () => {

@@ -12,8 +12,10 @@ const MONITOR_PRESETS = [
   { value: 'website_contains_keyword', label: 'Website contains a keyword' },
   { value: 'api_returns_field', label: 'API returns a field' },
   { value: 'slow_response', label: 'Slow response' },
-  { value: 'ssl_expiring', label: 'SSL certificate expiring (Coming soon)', disabled: true },
+  { value: 'ssl_expiring', label: 'SSL certificate expiring' },
 ];
+
+const SSL_PRESET_HELPER_TEXT = 'We check the certificate every 12 hours and alert you 30, 14, 7 and 1 days before expiry.';
 
 const INTERVAL_PRESETS = [
   { label: '30s', value: 30 },
@@ -124,7 +126,9 @@ export default function MonitorModal({
   const [name, setName] = useState(initialMonitor?.name || '');
   const [preset, setPreset] = useState(initialPresetState.preset);
   const [url, setUrl] = useState(initialMonitor?.url || 'https://');
-  const [method, setMethod] = useState(initialMonitor?.method || 'GET');
+  const [method, setMethod] = useState(
+    initialPresetState.preset === 'ssl_expiring' ? 'GET' : (initialMonitor?.method || 'GET'),
+  );
   const [intervalSeconds, setIntervalSeconds] = useState(initialMonitor?.intervalSeconds ?? 60);
   const [timeoutSeconds, setTimeoutSeconds] = useState(initialMonitor?.timeoutSeconds ?? 10);
   const [expectedCodesText, setExpectedCodesText] = useState(initialPresetState.expectedCodesText);
@@ -292,7 +296,7 @@ export default function MonitorModal({
       const { data } = await api.post('/api/v1/monitors/test', {
         preset,
         url: urlCheck.url,
-        method,
+        method: preset === 'ssl_expiring' ? 'GET' : method,
         timeoutSeconds: timeout,
         expectedCodes: parsedCodes,
         options: optionsCheck.options,
@@ -356,7 +360,7 @@ export default function MonitorModal({
     const payload = {
       name: trimmedName,
       url: urlCheck.url,
-      method,
+      method: preset === 'ssl_expiring' ? 'GET' : method,
       intervalSeconds: interval,
       timeoutSeconds: timeout,
       enabled,
@@ -516,7 +520,11 @@ export default function MonitorModal({
                 className="form-select"
                 value={preset}
                 onChange={(e) => {
-                  setPreset(e.target.value);
+                  const nextPreset = e.target.value;
+                  setPreset(nextPreset);
+                  if (nextPreset === 'ssl_expiring') {
+                    setMethod('GET');
+                  }
                   setPresetChanged(true);
                   setTestResult(null);
                   setErrorMessage('');
@@ -529,6 +537,11 @@ export default function MonitorModal({
                   </option>
                 ))}
               </select>
+              {preset === 'ssl_expiring' && (
+                <div className="form-hint">
+                  {SSL_PRESET_HELPER_TEXT}
+                </div>
+              )}
               {isEditing && initialPresetState.hasCustomRules && !presetChanged && (
                 <div className="form-hint">
                   This monitor has additional custom rules. They are kept unless you change them.
@@ -545,14 +558,14 @@ export default function MonitorModal({
                 <select
                   id="monitor-method"
                   className="form-select"
-                  value={method}
+                  value={preset === 'ssl_expiring' ? 'GET' : method}
                   onChange={(e) => {
                     setMethod(e.target.value);
                     setTestResult(null);
                   }}
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || preset === 'ssl_expiring'}
                 >
-                  {HTTP_METHODS.map((m) => (
+                  {(!HTTP_METHODS.includes(method) && method ? [...HTTP_METHODS, method] : HTTP_METHODS).map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>

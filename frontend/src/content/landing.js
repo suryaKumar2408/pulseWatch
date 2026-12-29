@@ -75,9 +75,9 @@ export const LANDING_CONTENT = {
         visual: { kind: 'keyword', label: 'Page check', value: 'appointment confirmed', highlight: 'appointment' },
       },
       {
-        title: 'Certificates, coming soon.',
-        description: 'SSL expiry warnings at 30, 7 and 1 day before expiry are coming soon, so the padlock never turns into a warning.',
-        visual: { kind: 'certificate', days: 7, label: 'coming soon' },
+        title: 'Certificates that never sneak up.',
+        description: 'SSL expiry warnings at 30, 14, 7 and 1 days before expiry, so the padlock never turns into a warning.',
+        visual: { kind: 'certificate', days: 7, label: 'days left' },
       },
       {
         title: 'A status page for every client.',
@@ -116,6 +116,7 @@ export const LANDING_CONTENT = {
     includedHeading: 'Available now',
     included: [
       'Website and API checks',
+      'SSL certificate checks',
       'Telegram and dashboard alerts',
       'A status page for each client',
       'Monthly client reports',
@@ -123,7 +124,6 @@ export const LANDING_CONTENT = {
     comingSoonHeading: 'Coming soon',
     comingSoon: [
       'Email, Slack and webhook alerts',
-      'SSL checks',
     ],
     action: 'Get early access',
     note: 'Up to 100 monitors per workspace.',

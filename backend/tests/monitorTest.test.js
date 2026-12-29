@@ -25,9 +25,18 @@ jest.mock('../src/net/safeFetch', () => {
   };
 });
 
+jest.mock('../src/net/certificateInfo', () => {
+  const actual = jest.requireActual('../src/net/certificateInfo');
+  return {
+    ...actual,
+    getCertificateInfo: jest.fn(actual.getCertificateInfo),
+  };
+});
+
 const { getDb } = require('../src/lib/db');
 const { getRedis } = require('../src/lib/redis');
 const { safeFetch } = require('../src/net/safeFetch');
+const { getCertificateInfo } = require('../src/net/certificateInfo');
 
 const USER_ID = 'monitor-test-user';
 const AUTH_HEADER = `Bearer ${jwt.sign(
@@ -157,5 +166,52 @@ describe('POST /api/v1/monitors/test', () => {
     expect(response.status).toBe(200);
     expect(response.body.data.passed).toBe(false);
     expect(response.body.data.message).toMatch(/200, 204/);
+  });
+
+  it('rejects http:// URLs for ssl_expiring preset', async () => {
+    const response = await request(app)
+      .post('/api/v1/monitors/test')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        preset: 'ssl_expiring',
+        url: 'http://example.com',
+        method: 'GET',
+        options: {},
+      });
+
+    expect(response.status).toBe(400);
+    expect(response.body.error.code).toBe('VALIDATION_ERROR');
+    expect(getCertificateInfo).not.toHaveBeenCalled();
+  });
+
+  it('inspects ssl_expiring directly via getCertificateInfo without blocking on safeFetch TLS errors', async () => {
+    safeFetch.mockRejectedValue(new Error('should not be called for ssl_expiring test'));
+    getCertificateInfo.mockResolvedValueOnce({
+      status: 'EXPIRED',
+      valid: false,
+      daysRemaining: -10,
+      error: 'Certificate has expired',
+    });
+
+    const response = await request(app)
+      .post('/api/v1/monitors/test')
+      .set('Authorization', AUTH_HEADER)
+      .send({
+        preset: 'ssl_expiring',
+        url: 'https://expired.badssl.com',
+        method: 'GET',
+        options: {},
+      });
+
+    expect(response.status).toBe(200);
+    expect(safeFetch).not.toHaveBeenCalled();
+    expect(getCertificateInfo).toHaveBeenCalledWith('expired.badssl.com', 443);
+    expect(response.body.data).toEqual(expect.objectContaining({
+      passed: false,
+      message: 'Certificate has expired',
+      statusCode: null,
+      sslDaysRemaining: -10,
+      sslStatus: 'EXPIRED',
+    }));
   });
 });

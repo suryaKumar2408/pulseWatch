@@ -86,6 +86,26 @@ router.post(
     }
 
     const startedAt = Date.now();
+    if (presetId === 'ssl_expiring') {
+      const target = new URL(url);
+      const certificateInfo = await getCertificateInfo(
+        target.hostname,
+        Number(target.port || 443),
+      );
+      return res.json({
+        data: {
+          passed: certificateInfo.valid,
+          message: certificateInfo.valid
+            ? `SSL certificate is valid for ${certificateInfo.daysRemaining} more days.`
+            : certificateInfo.error || 'SSL certificate is invalid.',
+          statusCode: null,
+          responseTimeMs: Date.now() - startedAt,
+          sslDaysRemaining: certificateInfo.daysRemaining,
+          sslStatus: certificateInfo.status,
+        },
+      });
+    }
+
     const defaultTimeoutMs = presetId === 'slow_response'
       ? Math.min(30_000, validatedOptions.milliseconds + 1_000)
       : 5000;
@@ -110,24 +130,6 @@ router.post(
     const rules = presetId === 'website_is_up' && expectedCodes?.length
       ? [{ type: 'status_code_in', value: expectedCodes }]
       : preset.buildRules(validatedOptions);
-    if (presetId === 'ssl_expiring') {
-      const target = new URL(url);
-      const certificateInfo = await getCertificateInfo(
-        target.hostname,
-        Number(target.port || 443),
-      );
-      return res.json({
-        data: {
-          passed: certificateInfo.valid,
-          message: certificateInfo.valid
-            ? `SSL certificate is valid for ${certificateInfo.daysRemaining} more days.`
-            : certificateInfo.error || 'SSL certificate is invalid.',
-          statusCode: response.status,
-          responseTimeMs: Date.now() - startedAt,
-          sslDaysRemaining: certificateInfo.daysRemaining,
-        },
-      });
-    }
 
     const evaluation = evaluateRules({
       statusCode: response.status,
