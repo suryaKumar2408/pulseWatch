@@ -2,8 +2,17 @@
 
 const STATUS_PRIORITY = ['DOWN', 'DEGRADED', 'UNKNOWN', 'UP'];
 
+function isHttpsMonitor(monitor) {
+  if (monitor.certificateInfo?.status === 'NOT_APPLICABLE') return false;
+  if (typeof monitor.url === 'string' && !monitor.url.toLowerCase().startsWith('https://')) {
+    return false;
+  }
+  return true;
+}
+
 function summarizeClient({ monitors, ...client }) {
   const sslDays = monitors
+    .filter(isHttpsMonitor)
     .map((monitor) => monitor.certificateInfo?.daysRemaining)
     .filter(Number.isFinite);
   const currentStatus = STATUS_PRIORITY.find(

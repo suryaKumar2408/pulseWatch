@@ -36,6 +36,7 @@ import EmptyState from '../components/ui/EmptyState';
 import ErrorBanner from '../components/ui/ErrorBanner';
 import ToggleSwitch from '../components/ui/ToggleSwitch';
 import ConfirmModal from '../components/ui/ConfirmModal';
+import { getSslDisplay, formatSslIssuer } from '../utils/ssl.js';
 import MonitorModal from '../components/monitors/MonitorModal';
 import { TableRowSkeleton } from '../components/ui/LoadingSkeleton';
 import { useToast } from '../hooks/useToast';
@@ -536,24 +537,28 @@ export default function MonitorDetail() {
                   </strong>
                 </div>
 
-                {monitor.url.toLowerCase().startsWith('https://') && (
-                  <div
-                    className="meta-chip"
-                    style={{
-                      color: monitor.certificateInfo?.valid === false
-                        || monitor.certificateInfo?.daysRemaining <= 7
-                        ? 'var(--color-down)'
-                        : 'var(--color-text-muted)',
-                    }}
-                  >
-                    <ShieldCheck size={12} />
-                    <span>
-                      TLS certificate: {monitor.certificateInfo?.daysRemaining != null
-                        ? `${monitor.certificateInfo.daysRemaining} days remaining`
-                        : 'waiting for first check'}
-                    </span>
-                  </div>
-                )}
+                {monitor.url.toLowerCase().startsWith('https://') && (() => {
+                  const ssl = getSslDisplay(monitor);
+                  const issuer = formatSslIssuer(monitor.certificateInfo?.issuer);
+                  const color = ssl.tone === 'danger'
+                    ? 'var(--color-down)'
+                    : ssl.tone === 'warn'
+                      ? 'var(--dh-degraded-text, #8A5A00)'
+                      : 'var(--color-text-muted)';
+                  return (
+                    <div
+                      className="meta-chip"
+                      style={{ color }}
+                      title={issuer ? `Issuer: ${issuer}` : undefined}
+                    >
+                      <ShieldCheck size={12} />
+                      <span>
+                        TLS certificate: {ssl.detailText}
+                        {issuer ? ` (${issuer})` : ''}
+                      </span>
+                    </div>
+                  );
+                })()}
 
                 {monitor.consecutiveSuccesses > 0 && (
                   <div className="meta-chip" style={{ color: 'var(--color-up)' }}>

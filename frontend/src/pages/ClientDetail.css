@@ -346,6 +346,11 @@
 }
 
 .dh-client-detail .client-ssl-days.is-warn {
+  color: var(--dh-degraded-text, #8A5A00);
+  opacity: 1;
+}
+
+.dh-client-detail .client-ssl-days.is-danger {
   color: var(--dh-down-text, #B93A15);
   opacity: 1;
 }

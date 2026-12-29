@@ -27,6 +27,7 @@ import MonitorModal from '../components/monitors/MonitorModal';
 import SandTimer from '../components/SandTimer';
 import { useRequireAuth } from '../hooks/useRequireAuth';
 import { trackEvent } from '../utils/analytics.js';
+import { getNearestSslExpiryDays, getSslDisplay } from '../utils/ssl.js';
 import StatusPageSettings from './StatusPageSettings';
 import ClientMaintenance from './ClientMaintenance';
 import './Clients.css';
@@ -593,10 +594,7 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
 
   const downMonitorCount = monitors.filter((monitor) => monitor.status === 'DOWN').length;
   const openIncidentCount = incidents.filter((incident) => incident.status === 'OPEN').length;
-  const monitorSslDays = monitors
-    .map((monitor) => monitor.certificateInfo?.daysRemaining)
-    .filter((days) => days !== null && days !== undefined);
-  const lowestMonitorSsl = monitorSslDays.length ? Math.min(...monitorSslDays) : null;
+  const lowestMonitorSsl = getNearestSslExpiryDays(monitors);
 
   const statusPageTabUrl = `/clients/${encodeURIComponent(clientId)}?tab=status-page`;
 
@@ -788,8 +786,12 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
                   const methodLower = (monitor.method || 'get').toLowerCase();
                   const isToggling = togglingIds.has(monitor.id);
                   const detailPath = `/clients/${encodeURIComponent(clientId)}/monitors/${encodeURIComponent(monitor.id)}`;
-                  const sslDays = monitor.certificateInfo?.daysRemaining ?? null;
-                  const sslWarn = monitor.certificateInfo?.valid === false || (sslDays !== null && sslDays <= 7);
+                  const ssl = getSslDisplay(monitor);
+                  const sslClass = ssl.tone === 'danger'
+                    ? ' is-danger'
+                    : ssl.tone === 'warn'
+                      ? ' is-warn'
+                      : '';
 
                   return (
                     <li key={monitor.id} data-status={String(monitor.status || 'unknown').toLowerCase()}>
@@ -829,9 +831,11 @@ function ClientDetail({ clientId, openWizard, authLoading, requireAuth }) {
 
                       <div className="client-monitor-row__status">
                         <StatusBadge status={monitor.status} />
-                        <span className={`client-ssl-days${sslWarn ? ' is-warn' : ''}`}>
-                          SSL · {sslDaysLabel(sslDays)}
-                        </span>
+                        {ssl.status !== 'NOT_APPLICABLE' && (
+                          <span className={`client-ssl-days${sslClass}`} title={ssl.detailText}>
+                            {ssl.cardText}
+                          </span>
+                        )}
                       </div>
 
                       <div className="client-monitor-row__actions">

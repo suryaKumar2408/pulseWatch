@@ -15,6 +15,8 @@ const logger = require('../lib/logger');
 const { assertUrlSafe } = require('../lib/assertUrlSafe');
 const { getDb } = require('../lib/db');
 const { getRedis } = require('../lib/redis');
+const { enqueueSslCheck } = require('../queue');
+const { notApplicableCertificateInfo } = require('../net/certificateInfo');
 const limits = require('../config/limits');
 const { workspaceRequestRateLimiter, monitorCreateExpressRateLimiter } = require('../middleware/rateLimiter');
 const { presets } = require('../clients/monitorPresets');
@@ -63,6 +65,7 @@ router.get(
         monitors: {
           select: {
             id: true,
+            url: true,
             status: true,
             certificateInfo: true,
             _count: { select: { incidents: { where: { status: 'OPEN' } } } },
@@ -278,14 +281,33 @@ router.post(
       clientId: client.id,
       rules,
     });
+    const isHttps = url.toLowerCase().startsWith('https://');
     const monitor = await createWithinWorkspaceLimit(req.db, {
       model: 'monitor',
       limit: limits.monitorsPerWorkspace,
       errorCode: 'MAX_MONITORS_REACHED',
       message: 'This workspace has reached its monitor limit',
     }, (transactionDb) => transactionDb.monitor.create({
-      data: { ...monitorData, userId: req.user.id },
+      data: {
+        ...monitorData,
+        userId: req.user.id,
+        ...(isHttps ? {} : { certificateInfo: notApplicableCertificateInfo() }),
+      },
     }));
+    if (isHttps && monitor.enabled !== false) {
+      try {
+        if (getRedis()) {
+          enqueueSslCheck(monitor.id, { force: true }).catch((err) => {
+            logger.warn(
+              { monitorId: monitor.id, err: err?.message },
+              'Could not enqueue immediate SSL certificate check; scheduler will retry',
+            );
+          });
+        }
+      } catch {
+        // Redis unavailable; scheduler will pick up unchecked monitor.
+      }
+    }
     return res.status(201).json({ data: monitor });
   },
 );

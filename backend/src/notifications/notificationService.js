@@ -96,15 +96,17 @@ function formatNotificationContent({
   const timestamp = formatIstTimestamp(transition?.timestamp instanceof Date ? transition.timestamp : new Date());
 
   if (event === NotificationEvents.MONITOR_CERTIFICATE) {
-    const alertText = certificateAlert.invalid
-      ? 'has an invalid or expired TLS certificate'
-      : `TLS certificate expires in ${certificateAlert.daysRemaining} days (the ${certificateAlert.threshold}-day warning)`;
+    const alertText = certificateAlert.expired
+      ? 'TLS certificate has expired'
+      : certificateAlert.invalid
+        ? 'has an invalid TLS certificate'
+        : `TLS certificate expires in ${certificateAlert.daysRemaining} ${certificateAlert.daysRemaining === 1 ? 'day' : 'days'} (the ${certificateAlert.threshold}-day warning)`;
     const detail = certificateAlert.error
       ? `\nReason: ${safeAlertText(certificateAlert.error, 200)}`
       : '';
     return {
       subject: `[Certificate Alert] ${monitorName} ${alertText}`,
-      body: `Monitor "${monitorName}" ${alertText}.${urlLine}\nValid until: ${certificateInfo?.validTo || 'unknown'}${detail}\nTime: ${timestamp}`,
+      body: `Monitor "${monitorName}" ${alertText}.${urlLine}\nValid until: ${certificateInfo?.expiresAt || certificateInfo?.validTo || 'unknown'}${detail}\nTime: ${timestamp}`,
     };
   }
 

@@ -16,7 +16,9 @@
  */
 
 const { getDb } = require('../lib/db');
-const { enqueueHealthCheck } = require('../queue');
+const { enqueueHealthCheck, enqueueSslCheck } = require('../queue');
+const { CERTIFICATE_CHECK_INTERVAL_MS } = require('../lib/certificateMonitor');
+const { CERT_STATUS } = require('../net/certificateInfo');
 const logger = require('../lib/logger');
 
 const DEFAULT_TICK_INTERVAL_MS = 5000; // Run evaluation tick every 5 seconds
@@ -57,6 +59,24 @@ function isMonitorDue(monitor, now = new Date()) {
   return elapsedMs >= intervalMs;
 }
 
+function isSslCheckDue(monitor, now = new Date()) {
+  if (!monitor || typeof monitor !== 'object' || !monitor.enabled) return false;
+  if (typeof monitor.url !== 'string' || !monitor.url) return false;
+
+  const isHttps = monitor.url.toLowerCase().startsWith('https://');
+  if (!isHttps) {
+    return monitor.certificateInfo?.status !== CERT_STATUS.NOT_APPLICABLE;
+  }
+
+  if (!monitor.certificateCheckedAt) return true;
+
+  const lastCheckedMs = new Date(monitor.certificateCheckedAt).getTime();
+  if (!Number.isFinite(lastCheckedMs)) return true;
+
+  const currentMs = now instanceof Date ? now.getTime() : new Date(now).getTime();
+  return (currentMs - lastCheckedMs) >= CERTIFICATE_CHECK_INTERVAL_MS;
+}
+
 /**
  * MonitorScheduler manages recurring evaluation ticks.
  */
@@ -64,6 +84,7 @@ class MonitorScheduler {
   constructor(options = {}) {
     this.db = options.db ?? null;
     this.enqueueFn = options.enqueueHealthCheck ?? enqueueHealthCheck;
+    this.enqueueSslFn = options.enqueueSslCheck ?? enqueueSslCheck;
     this.tickIntervalMs = options.tickIntervalMs ?? DEFAULT_TICK_INTERVAL_MS;
     this.logger = options.logger ?? logger;
 
@@ -141,14 +162,19 @@ class MonitorScheduler {
           where: { enabled: true },
           select: {
             id: true,
+            url: true,
             intervalSeconds: true,
             lastCheckedAt: true,
+            certificateCheckedAt: true,
+            certificateInfo: true,
             enabled: true,
           },
         });
 
         const dueMonitors = monitors.filter((m) => isMonitorDue(m, tickTime));
+        const dueSslMonitors = monitors.filter((m) => isSslCheckDue(m, tickTime));
         const dispatchedIds = [];
+        const dispatchedSslIds = [];
 
         for (const monitor of dueMonitors) {
           try {
@@ -167,6 +193,20 @@ class MonitorScheduler {
           }
         }
 
+        const sslBucket = Math.floor(tickTime.getTime() / CERTIFICATE_CHECK_INTERVAL_MS);
+        for (const monitor of dueSslMonitors) {
+          try {
+            const jobId = `ssl:${monitor.id}:${sslBucket}`;
+            await this.enqueueSslFn(monitor.id, { jobId });
+            dispatchedSslIds.push(monitor.id);
+          } catch (err) {
+            this.logger.error(
+              { monitorId: monitor.id, err: err.message },
+              'Failed to enqueue SSL certificate check for due monitor',
+            );
+          }
+        }
+
         if (dispatchedIds.length > 0) {
           this.logger.debug(
             { count: dispatchedIds.length, total: monitors.length },
@@ -179,6 +219,9 @@ class MonitorScheduler {
           dueCount: dueMonitors.length,
           dispatchedCount: dispatchedIds.length,
           dispatchedIds,
+          sslDueCount: dueSslMonitors.length,
+          sslDispatchedCount: dispatchedSslIds.length,
+          sslDispatchedIds: dispatchedSslIds,
           timestamp: tickTime,
         };
       } finally {
@@ -203,6 +246,7 @@ function getMonitorScheduler(options = {}) {
 module.exports = {
   DEFAULT_TICK_INTERVAL_MS,
   isMonitorDue,
+  isSslCheckDue,
   MonitorScheduler,
   getMonitorScheduler,
 };

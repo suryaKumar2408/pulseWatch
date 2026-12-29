@@ -14,7 +14,7 @@
 
 const crypto = require('crypto');
 const { Queue, Worker } = require('bullmq');
-const { QUEUE_NAME, DEFAULT_JOB_OPTIONS } = require('./healthCheckQueue');
+const { QUEUE_NAME, SSL_JOB_NAME, DEFAULT_JOB_OPTIONS } = require('./healthCheckQueue');
 const { getRedis, getRedisConnectionOptions } = require('../lib/redis');
 const { getDb } = require('../lib/db');
 const { checkMonitor } = require('../lib/checker');
@@ -28,6 +28,7 @@ const { getVault, SecretString } = require('../lib/secretVault');
 const DEFAULT_CONCURRENCY = 10;
 const DEAD_LETTER_QUEUE_NAME = 'health-checks-dead-letter';
 const MONITOR_LOCK_PREFIX = 'lock:monitor-check:';
+const SSL_LOCK_PREFIX = 'lock:ssl-check:';
 const RELEASE_MONITOR_LOCK_LUA = [
   "if redis.call('GET', KEYS[1]) == ARGV[1] then",
   "  return redis.call('DEL', KEYS[1])",
@@ -35,7 +36,7 @@ const RELEASE_MONITOR_LOCK_LUA = [
   'return 0',
 ].join('\n');
 
-async function acquireMonitorCheckLock(monitorId, ttlMs, dependencies = {}) {
+async function acquireMonitorCheckLock(monitorId, ttlMs, dependencies = {}, prefix = MONITOR_LOCK_PREFIX) {
   if (dependencies.useRedisLock === false) return { acquired: true, release: async () => {} };
   const getClient = dependencies.getRedisClient ?? (
     dependencies.db || dependencies.checkMonitor || dependencies.processCheckResult
@@ -54,7 +55,7 @@ async function acquireMonitorCheckLock(monitorId, ttlMs, dependencies = {}) {
     return { acquired: true, release: async () => {} };
   }
 
-  const lockKey = `${MONITOR_LOCK_PREFIX}${monitorId}`;
+  const lockKey = `${prefix}${monitorId}`;
   const lockToken = crypto.randomUUID();
   try {
     const result = await redis.set(lockKey, lockToken, 'PX', ttlMs, 'NX');
@@ -232,14 +233,23 @@ async function processMonitorCheckJob(job, dependencies = {}) {
     }
   }
 
-  const certificateOutcome = await checkMonitorCertificate(monitor, {
-    db,
-    now: dependencies.now,
-    getCertificateInfo: dependencies.getCertificateInfo,
-    dispatchCertificateNotification: dependencies.dispatchCertificateNotification,
-    registry: dependencies.registry,
-    suppressNotifications: Boolean(stateOutcome.underMaintenance),
-  });
+  let certificateOutcome = null;
+  try {
+    certificateOutcome = await checkMonitorCertificate(monitor, {
+      db,
+      now: dependencies.now,
+      getCertificateInfo: dependencies.getCertificateInfo,
+      dispatchCertificateNotification: dependencies.dispatchCertificateNotification,
+      registry: dependencies.registry,
+      suppressNotifications: Boolean(stateOutcome.underMaintenance),
+    });
+  } catch (certErr) {
+    logger.error(
+      { err: certErr?.message, monitorId: monitor.id },
+      'SSL certificate check unexpected error — uptime monitoring unaffected',
+    );
+    certificateOutcome = { checked: false, error: 'CERTIFICATE_CHECK_ERROR' };
+  }
 
   logger.debug(
     {
@@ -274,6 +284,57 @@ async function processMonitorCheckJob(job, dependencies = {}) {
   }
 }
 
+async function processSslCheckJob(job, dependencies = {}) {
+  const { monitorId, force = false } = job.data || {};
+  if (!monitorId) {
+    throw new Error('Invalid SSL job: missing monitorId');
+  }
+
+  const db = dependencies.db ?? getDb();
+  const lock = await acquireMonitorCheckLock(monitorId, 30_000, dependencies, SSL_LOCK_PREFIX);
+  if (!lock.acquired) {
+    logger.debug({ monitorId, jobId: job.id }, 'SSL check skipped: check already in progress');
+    return { skipped: true, reason: 'SSL_CHECK_IN_PROGRESS', monitorId };
+  }
+
+  try {
+    const monitor = await db.monitor.findUnique({ where: { id: monitorId } });
+    if (!monitor) {
+      return { skipped: true, reason: 'MONITOR_NOT_FOUND', monitorId };
+    }
+    if (!monitor.enabled) {
+      return { skipped: true, reason: 'MONITOR_DISABLED', monitorId };
+    }
+
+    const certificateOutcome = await checkMonitorCertificate(monitor, {
+      db,
+      now: dependencies.now,
+      force: Boolean(force),
+      getCertificateInfo: dependencies.getCertificateInfo,
+      dispatchCertificateNotification: dependencies.dispatchCertificateNotification,
+      registry: dependencies.registry,
+    });
+
+    return {
+      outcome: 'SSL_PROCESSED',
+      monitorId,
+      certificate: certificateOutcome,
+    };
+  } catch (err) {
+    logger.error(
+      { err: err?.message, monitorId, jobId: job.id },
+      'SSL check job encountered an unexpected error',
+    );
+    return {
+      outcome: 'SSL_ERROR',
+      monitorId,
+      error: 'CERTIFICATE_CHECK_ERROR',
+    };
+  } finally {
+    await lock.release();
+  }
+}
+
 /**
  * Creates and starts a BullMQ Worker instance with bounded concurrency.
  *
@@ -293,7 +354,9 @@ function createHealthCheckWorker(options = {}) {
 
   const worker = new Worker(
     QUEUE_NAME,
-    (job) => processMonitorCheckJob(job, options.dependencies),
+    (job) => (job.name === SSL_JOB_NAME
+      ? processSslCheckJob(job, options.dependencies)
+      : processMonitorCheckJob(job, options.dependencies)),
     {
       connection,
       concurrency,
@@ -357,5 +420,6 @@ module.exports = {
   DEFAULT_CONCURRENCY,
   DEAD_LETTER_QUEUE_NAME,
   processMonitorCheckJob,
+  processSslCheckJob,
   createHealthCheckWorker,
 };

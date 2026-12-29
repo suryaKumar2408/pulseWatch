@@ -105,9 +105,26 @@ function calculatePercentile(values, percentile) {
 
 function getSslStatus(certificateInfo, monitorUrl) {
   if (!monitorUrl || !monitorUrl.toLowerCase().startsWith('https://')) return 'not_applicable';
-  if (!certificateInfo || !certificateInfo.validTo) return 'unknown';
+  if (!certificateInfo) return 'unknown';
+  switch (certificateInfo.status) {
+    case 'NOT_APPLICABLE':
+      return 'not_applicable';
+    case 'CHECK_FAILED':
+      return 'check_failed';
+    case 'EXPIRED':
+      return 'expired';
+    case 'INVALID':
+      return 'invalid';
+    case 'EXPIRING_SOON':
+      return 'expiring';
+    case 'VALID':
+      return 'valid';
+    default:
+      break;
+  }
+  if (!certificateInfo.validTo && !certificateInfo.expiresAt) return 'unknown';
   if (certificateInfo.valid !== true || Number(certificateInfo.daysRemaining) < 0) return 'invalid';
-  if (Number.isFinite(certificateInfo.daysRemaining) && certificateInfo.daysRemaining <= 30) return 'expiring';
+  if (Number.isFinite(certificateInfo.daysRemaining) && certificateInfo.daysRemaining <= 14) return 'expiring';
   return 'valid';
 }
 

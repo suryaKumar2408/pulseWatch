@@ -12,6 +12,7 @@ const { getRedisConnectionOptions } = require('../lib/redis');
 const logger = require('../lib/logger');
 
 const QUEUE_NAME = 'health-checks';
+const SSL_JOB_NAME = 'check-ssl';
 
 const DEFAULT_JOB_OPTIONS = Object.freeze({
   attempts: 3,
@@ -81,6 +82,29 @@ async function enqueueHealthCheck(monitorId, options = {}) {
   return job;
 }
 
+async function enqueueSslCheck(monitorId, options = {}) {
+  if (!monitorId || typeof monitorId !== 'string') {
+    throw new Error('monitorId is required and must be a string');
+  }
+
+  const queue = options.queue ?? getHealthCheckQueue();
+  const force = Boolean(options.force);
+  const jobId = options.jobId ?? (force ? `ssl:${monitorId}:force:${Date.now()}` : `ssl:${monitorId}`);
+
+  const job = await queue.add(
+    SSL_JOB_NAME,
+    { monitorId, force },
+    {
+      jobId,
+      ...options.jobOptions,
+    },
+  );
+
+  logger.debug({ monitorId, jobId: job.id, force }, 'SSL certificate check job enqueued');
+
+  return job;
+}
+
 /**
  * Closes the health check queue instance cleanly.
  */
@@ -93,8 +117,10 @@ async function closeHealthCheckQueue() {
 
 module.exports = {
   QUEUE_NAME,
+  SSL_JOB_NAME,
   DEFAULT_JOB_OPTIONS,
   getHealthCheckQueue,
   enqueueHealthCheck,
+  enqueueSslCheck,
   closeHealthCheckQueue,
 };

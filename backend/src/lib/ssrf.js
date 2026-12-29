@@ -277,4 +277,4 @@ async function validateUrlSsrf(rawUrl, options = {}) {
   return { safe: true };
 }
 
-module.exports = { validateUrlSsrf, isBlockedIPv4, isBlockedIPv6, checkLiteralIp };
+module.exports = { validateUrlSsrf, isBlockedIPv4, isBlockedIPv6, checkLiteralIp, BLOCKED_PORTS };

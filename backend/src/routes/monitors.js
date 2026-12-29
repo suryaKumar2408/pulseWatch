@@ -18,7 +18,9 @@ const { validateRequest, idParamsSchema } = require('../middleware/validateReque
 const { createRedisRateLimiter } = require('../middleware/rateLimiter');
 const { enforceMinimumMonitorInterval } = require('../middleware/monitorIntervalLimit');
 const { safeFetch, SafeFetchError } = require('../net/safeFetch');
-const { getCertificateInfo } = require('../net/certificateInfo');
+const { getCertificateInfo, notApplicableCertificateInfo } = require('../net/certificateInfo');
+const { getRedis } = require('../lib/redis');
+const { enqueueSslCheck } = require('../queue');
 const { evaluateRules } = require('../rules/evaluateRules');
 const { presets } = require('../clients/monitorPresets');
 const { z } = require('zod');
@@ -187,6 +189,27 @@ async function assertNotificationChannels(db, channelIds, userId) {
   }
 }
 
+function isHttpsUrl(url) {
+  return typeof url === 'string' && url.toLowerCase().startsWith('https://');
+}
+
+function scheduleImmediateSslCheck(monitor, options = {}) {
+  if (!monitor || !monitor.enabled || !isHttpsUrl(monitor.url)) return;
+  try {
+    if (!getRedis()) return;
+  } catch {
+    return;
+  }
+  Promise.resolve()
+    .then(() => enqueueSslCheck(monitor.id, { force: Boolean(options.force) }))
+    .catch((err) => {
+      logger.warn(
+        { monitorId: monitor.id, err: err?.message },
+        'Could not enqueue immediate SSL certificate check; scheduler will retry',
+      );
+    });
+}
+
 // ── POST /api/v1/monitors ─────────────────────────────────────────────────────
 
 router.post('/', monitorCreateExpressRateLimiter, requireWorkspacePermission('monitor:manage'), enforceMinimumMonitorInterval, validateRequest({ body: createMonitorSchema }), async (req, res) => {
@@ -221,6 +244,7 @@ router.post('/', monitorCreateExpressRateLimiter, requireWorkspacePermission('mo
       ...data,
       clientId,
       userId: req.user.id,
+      ...(isHttpsUrl(data.url) ? {} : { certificateInfo: notApplicableCertificateInfo() }),
       ...(data.notificationChannelIds !== undefined
         ? {
           notificationChannelIds: [...new Set(data.notificationChannelIds)],
@@ -229,6 +253,8 @@ router.post('/', monitorCreateExpressRateLimiter, requireWorkspacePermission('mo
         : {}),
     },
   }));
+
+  scheduleImmediateSslCheck(monitor, { force: true });
 
   logger.info({ monitorId: monitor.id, userId: req.user.id }, 'Monitor created');
 
@@ -477,10 +503,18 @@ router.patch('/:id', requireWorkspacePermission('monitor:manage'), enforceMinimu
     );
   }
 
+  const urlChanged = data.url !== undefined && data.url !== existing.url;
   const monitor = await db.monitor.update({
     where: { id: req.params.id },
     data: {
       ...data,
+      ...(urlChanged
+        ? {
+          certificateCheckedAt: null,
+          certificateInfo: isHttpsUrl(data.url) ? null : notApplicableCertificateInfo(),
+          certificateAlertState: null,
+        }
+        : {}),
       ...(data.notificationChannelIds !== undefined
         ? {
           notificationChannelIds: [...new Set(data.notificationChannelIds)],
@@ -489,6 +523,10 @@ router.patch('/:id', requireWorkspacePermission('monitor:manage'), enforceMinimu
         : {}),
     },
   });
+
+  if (urlChanged) {
+    scheduleImmediateSslCheck(monitor, { force: true });
+  }
 
   logger.info({ monitorId: monitor.id, userId: req.user.id }, 'Monitor updated');
 
